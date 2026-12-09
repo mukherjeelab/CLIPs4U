@@ -20,6 +20,13 @@ main_annot <- readRDS(args[3])
 trna_annot <- readRDS(args[4])
 repeats_annot <- readRDS(args[5])
 merged_annot <- plyranges::bind_ranges(main_annot, trna_annot, repeats_annot)
+# The bundled mouse tRNA annotation stores the isotype as gene_type
+# ("Glu_tRNA", "SeC(e)_tRNA", ...); these have no rank in annot_categories.txt,
+# so mouse tRNA overlaps used to be dropped. Normalise them to "tRNA"
+# (mitochondrial "Mt_tRNA" from the GTF is kept as is).
+gene_type_chr <- as.character(merged_annot$gene_type)
+merged_annot$gene_type <- ifelse(
+  grepl("_tRNA$", gene_type_chr) & gene_type_chr != "Mt_tRNA", "tRNA", gene_type_chr)
 txdbFeatures <- getTxdbFeaturesFromGRanges(main_annot) #for mRNA annotation
 #write_rds(txdbFeatures, "annot/txdbFeatures.rds")
 

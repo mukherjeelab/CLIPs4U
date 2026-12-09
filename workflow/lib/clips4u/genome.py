@@ -53,6 +53,52 @@ def gencode_release_info(organism: str, version: str) -> dict:
     }
 
 
+# UCSC / GtRNAdb identifiers of the assemblies GENCODE releases are built on
+UCSC_ASSEMBLIES = {
+    "GRCh38": {"ucsc": "hg38", "gtrnadb": "Hsapi38"},
+    "GRCm39": {"ucsc": "mm39", "gtrnadb": "Mmusc39"},
+    "GRCm38": {"ucsc": "mm10", "gtrnadb": "Mmusc10"},
+}
+UCSC_BASE = "https://hgdownload.soe.ucsc.edu/goldenPath"
+GTRNADB_BASE = "https://gtrnadb.ucsc.edu/genomes/eukaryota"
+
+
+def annotation_sources(assembly: str) -> dict:
+    """Default download locations of tRNA (GtRNAdb), RepeatMasker (UCSC rmsk)
+    and UCSC chromosome alias tables for a GENCODE assembly."""
+    ids = UCSC_ASSEMBLIES[assembly]
+    ucsc, gt = ids["ucsc"], ids["gtrnadb"]
+    return {
+        "trna": f"{GTRNADB_BASE}/{gt}/{ucsc}-tRNAs.tar.gz",
+        "rmsk": f"{UCSC_BASE}/{ucsc}/database/rmsk.txt.gz",
+        "chrom_alias": f"{UCSC_BASE}/{ucsc}/bigZips/{ucsc}.chromAlias.txt",
+    }
+
+
+def resolve_annotation_sources(cfg: Mapping[str, Any]) -> dict:
+    """Where to get the tRNA / repeat annotation and the chromosome alias table.
+
+    Config values ``trna_source``, ``rmsk_source`` and ``chrom_alias_source``:
+    ``""`` = default for the GENCODE assembly, ``"none"`` = no annotation,
+    anything else = URL or local path. For a user-supplied genome there is no
+    default (the assembly is unknown), so ``""`` means ``"none"``.
+    """
+    defaults = {}
+    if not cfg["genome_fasta"]:
+        info = gencode_release_info(cfg["organism"], cfg["genome_version"])
+        defaults = annotation_sources(info["assembly"])
+    resolved = {}
+    for key in ("trna", "rmsk", "chrom_alias"):
+        value = str(cfg.get(f"{key}_source") or "").strip()
+        if value.lower() == "none":
+            resolved[key] = None
+        elif value:
+            resolved[key] = value
+        else:
+            resolved[key] = defaults.get(key)
+    return resolved
+
+
 def merge_cli_params(base: str, override: str) -> str:
     """Merge two ``--key value [value ...]`` command-line strings.
 
@@ -104,8 +150,12 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         "genome_2bit": os.path.join(gdir, "genome.2bit"),
         "gtf": os.path.join(gdir, "annotation.gtf"),
         "main_annot": os.path.join(gdir, "main_annotation.rds"),
-        "trna_annot": os.path.join(annotation_dir, "rds_files", "trna.rds"),
-        "repeats_annot": os.path.join(annotation_dir, "rds_files", "repeats.rds"),
+        # built from GtRNAdb / UCSC RepeatMasker by rules/annotation_resources.smk
+        "annot_sources_dir": os.path.join(gdir, "annotation_sources"),
+        "trna_table": os.path.join(gdir, "trna_annotation.tsv.gz"),
+        "repeats_table": os.path.join(gdir, "repeats_annotation.tsv.gz"),
+        "trna_annot": os.path.join(gdir, "trna_annotation.rds"),
+        "repeats_annot": os.path.join(gdir, "repeats_annotation.rds"),
         "rep_idx_tarball": os.path.join(annotation_dir, "rep_idx.tar.gz"),
     }
     if cfg["bowtie_index_dir"]:

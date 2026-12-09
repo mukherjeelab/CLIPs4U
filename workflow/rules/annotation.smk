@@ -1,3 +1,15 @@
+rule check_annotation_categories:
+    # Warn about GTF gene types that are missing from the rank file: overlaps
+    # with them would silently be ignored by the annotation step.
+    input:
+        gtf=REF["gtf"],
+        ranks=P["annot_rank"],
+    output:
+        "qc/annotation_categories_check.txt",
+    script:
+        "../scripts/check_gene_types.py"
+
+
 rule annotate_groups_and_clusters:
     input:
         groups="stats/{sample}_groups_conv_stats.tsv",
@@ -8,6 +20,7 @@ rule annotate_groups_and_clusters:
         repeats_annot=REF["repeats_annot"],
         fai=REF["fai"],
         script=os.path.join(workflow.basedir, "scripts", "annot_groups_and_clusters.R"),
+        categories_check="qc/annotation_categories_check.txt",
     output:
         stats_groups_annot="stats/{sample}_groups_conv_stats_annotated.tsv",
         groups_annot="annot/{sample}_groups_annotated.tsv",

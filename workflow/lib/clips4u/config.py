@@ -22,7 +22,7 @@ CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
 MOTIF_METHODS = ("meme", "dreme", "streme")
 ORGANISMS = ("hs", "mm")
-DEFAULT_GENOME_VERSION = {"hs": "45", "mm": "M35"}
+DEFAULT_GENOME_VERSION = {"hs": "50", "mm": "M39"}
 FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
 BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates")
 STRING_KEYS = (
@@ -31,7 +31,7 @@ STRING_KEYS = (
     "star_map_params", "motif_enrichment_params", "paralyzer_memory",
     "three_prime_adapter", "five_prime_adapter", "genome_fasta", "gtf",
     "annot_rank", "rep_idx", "bowtie_index_dir", "star_index_dir",
-    "resources_dir", "samplesheet",
+    "resources_dir", "samplesheet", "trna_source", "rmsk_source", "chrom_alias_source",
 )
 
 
@@ -261,6 +261,11 @@ def discover_samples(cfg: Mapping[str, Any], workdir: str, test_fastq: str | Non
                 if f.endswith(FASTQ_EXTENSIONS) and os.path.isfile(os.path.join(workdir, f))
             )
         if not paths and test_fastq:
+            if not os.path.exists(test_fastq) or os.path.getsize(test_fastq) < 1000:
+                raise ConfigError(
+                    f"No input files given or found in {workdir}, and the test dataset {test_fastq} "
+                    "is not available. Download it with: python test_data/download_test_data.py"
+                )
             warnings.warn(f"No input files given or found in {workdir}; running on test data {test_fastq}")
             paths = [test_fastq]
         samples = OrderedDict()

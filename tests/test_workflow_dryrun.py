@@ -82,8 +82,13 @@ def test_default_dag(project):
     for rule in PER_SAMPLE + ["genome_alignment_bowtie"]:
         assert counts.get(rule) == 2, (rule, counts)
     for rule in ["link_user_genome", "link_user_gtf", "faidx_genome", "genome_2bit", "main_annotation_rds",
-                 "bowtie_index", "generate_report", "all"]:
+                 "bowtie_index", "generate_report", "all", "build_trna_table", "build_repeats_table",
+                 "check_annotation_categories"]:
         assert counts.get(rule) == 1, (rule, counts)
+    assert counts.get("annotation_table_to_rds") == 2
+    # custom genome without trna_source / rmsk_source: nothing to download, empty tables + warning
+    assert "fetch_annotation_source" not in counts
+    assert "no trna / rmsk annotation source" in res.stderr
     for rule in ["trim_adapters_r2", "remove_rep", "star_index", "genome_alignment_star", "download_genome",
                  "extract_rep_index", "move_trimmed_files", "copy_collapsed_files"]:
         assert rule not in counts, (rule, counts)
@@ -151,8 +156,24 @@ def test_mouse_gencode_download(project):
     assert res.returncode == 0, res.stderr + res.stdout
     counts = job_counts(res.stdout)
     assert counts.get("download_genome") == 1 and counts.get("download_gtf") == 1
-    assert "Gencode_mouse/release_M35/GRCm39.primary_assembly.genome.fa.gz" in res.stdout
+    assert "Gencode_mouse/release_M39/GRCm39.primary_assembly.genome.fa.gz" in res.stdout
     assert "Gencode_human" not in res.stdout
+    # tRNA / repeat annotation built from the sources of the matching UCSC assembly
+    assert counts.get("fetch_annotation_source") == 3
+    for url in ("gtrnadb.ucsc.edu/genomes/eukaryota/Mmusc39/mm39-tRNAs.tar.gz",
+                "goldenPath/mm39/database/rmsk.txt.gz", "goldenPath/mm39/bigZips/mm39.chromAlias.txt"):
+        assert url in res.stdout
+    assert "hg38" not in res.stdout
+
+
+def test_user_supplied_annotation_sources(project, tmp_path):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(trna_source=str(tmp_path / "my-tRNAs.tar.gz"), rmsk_source="none"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("fetch_annotation_source") == 1
+    assert str(tmp_path / "my-tRNAs.tar.gz") in res.stdout
+    assert "no rmsk annotation source" in res.stderr
 
 
 def test_threads_are_declared_not_hardcoded(project):

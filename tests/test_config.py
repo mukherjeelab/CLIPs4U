@@ -62,7 +62,7 @@ def test_normalize_defaults(defaults, repo_dir):
     cfg = normalize_config(base_cfg(defaults), repo_dir)
     assert cfg["aligner"] == "bowtie"
     assert cfg["organism"] == "hs"
-    assert cfg["genome_version"] == "45"
+    assert cfg["genome_version"] == "50"
     assert cfg["umi"] == 0
     assert cfg["rem_rep"] is False
     assert cfg["CONVERSION"] == "T>C"
@@ -110,8 +110,8 @@ def test_ga_conversion(defaults, repo_dir):
 
 
 @pytest.mark.parametrize("organism,version,expected", [
-    ("hs", None, "45"), ("hs", "", "45"), ("hs", 44, "44"), ("hs", "38", "38"),
-    ("mm", None, "M35"), ("mm", "35", "M35"), ("mm", "M25", "M25"), ("mm", "m30", "M30"),
+    ("hs", None, "50"), ("hs", "", "50"), ("hs", 44, "44"), ("hs", "38", "38"),
+    ("mm", None, "M39"), ("mm", "35", "M35"), ("mm", "M25", "M25"), ("mm", "m30", "M30"),
 ])
 def test_genome_version(organism, version, expected):
     assert normalize_genome_version(organism, version) == expected
@@ -180,12 +180,27 @@ def test_discover_missing_file(tmp_path):
 
 
 def test_discover_falls_back_to_test_data(tmp_path):
-    test_fq = touch(tmp_path / "ZFP36.fq.gz")
+    test_fq = tmp_path / "ZFP36.fq.gz"
+    test_fq.write_bytes(b"x" * 2000)
+    test_fq = str(test_fq)
     work = tmp_path / "work"
     work.mkdir()
     with pytest.warns(UserWarning, match="test data"):
         samples = discover_samples({"input_files": ""}, str(work), test_fastq=test_fq)
     assert list(samples) == ["ZFP36"]
+
+
+def test_missing_test_data_gives_download_hint(tmp_path):
+    pointer = tmp_path / "ZFP36.fq.gz"
+    pointer.write_text("version https://git-lfs.github.com/spec/v1\n")  # a git-lfs pointer, not data
+    with pytest.raises(ConfigError, match="download_test_data.py"):
+        discover_samples({"input_files": ""}, str(_empty_dir(tmp_path)), test_fastq=str(pointer))
+
+
+def _empty_dir(tmp_path):
+    d = tmp_path / "empty"
+    d.mkdir()
+    return d
 
 
 def test_discover_nothing(tmp_path):

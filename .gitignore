@@ -15,3 +15,6 @@ __pycache__/
 .idea/
 .vscode/
 *.swp
+
+# test data (download with test_data/download_test_data.py)
+/test_data/*.fq.gz

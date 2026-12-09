@@ -4,11 +4,14 @@ input_files: "" #(REQUIRED)absolute path(s) must be provided by user in config f
 threads: ""
 #genome file and genomic annotations
 organism: "" #(OPTIONAL) allowed values are "hs" for human and "mm" for mouse
-genome_fasta: "" #(OPTIONAL) you can specify your own genome file, if not specified GRCh38/GRCm39 primary assembly from gencode v45 will be automatically downloaded
-gtf: "" #(OPTIONAL) you can specify your own gtf file (compatible with genome), if not specified basic annotation for GRCh38/GRCm39 primary assembly from gencode v45 will be automatically downloaded
-genome_version: "" #(OPTIONAL) GENCODE release; default: 45 for human (GRCh38), M35 for mouse (GRCm39)
+genome_fasta: "" #(OPTIONAL) you can specify your own genome file, if not specified GRCh38/GRCm39 primary assembly from GENCODE (human v50 / mouse M39 by default) will be automatically downloaded
+gtf: "" #(OPTIONAL) you can specify your own gtf file (compatible with genome), if not specified basic annotation for GRCh38/GRCm39 primary assembly from GENCODE (human v50 / mouse M39 by default) will be automatically downloaded
+genome_version: "" #(OPTIONAL) GENCODE release; default: 50 for human (GRCh38), M39 for mouse (GRCm39)
 annot_rank: "" #(OPTIONAL) you can specify your own annotation rank file, suggesed when using your own genome; default: <CLIPs4U>/annotation/{organism}/annot_categories.txt
 resources_dir: "" #(OPTIONAL) where downloaded genomes, annotation and indexes are stored and reused; default: <CLIPs4U>/resources
+trna_source: "" #(OPTIONAL) GtRNAdb tRNA archive (URL or path to <db>-tRNAs.tar.gz); "" = default for the GENCODE assembly, "none" = no tRNA annotation; required for your own genome
+rmsk_source: "" #(OPTIONAL) UCSC RepeatMasker table rmsk.txt.gz (URL or path); "" = default for the GENCODE assembly, "none" = no repeat annotation
+chrom_alias_source: "" #(OPTIONAL) UCSC chromAlias.txt used to translate sequence names to those of the genome; "" = default for the GENCODE assembly
 #adapter trimming and reads collapsing
 three_prime_adapter: "" #(REQUIRED: at least one of the two adapters) your 3'adapter sequence
 five_prime_adapter: "" #(REQUIRED: at least one of the two adapters) your 5'adapter sequence

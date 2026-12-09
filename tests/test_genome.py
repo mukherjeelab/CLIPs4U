@@ -62,9 +62,9 @@ def _cfg(defaults, repo_dir, **kw):
 def test_resource_paths_default(defaults, repo_dir, tmp_path):
     cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path))
     paths = resource_paths(cfg, repo_dir)
-    assert genome_id(cfg) == "GRCh38_gencode_45"
-    assert paths["genome"] == str(tmp_path / "GRCh38_gencode_45" / "genome.fa")
-    assert paths["bowtie_index"] == str(tmp_path / "GRCh38_gencode_45" / "bowtie_index")
+    assert genome_id(cfg) == "GRCh38_gencode_50"
+    assert paths["genome"] == str(tmp_path / "GRCh38_gencode_50" / "genome.fa")
+    assert paths["bowtie_index"] == str(tmp_path / "GRCh38_gencode_50" / "bowtie_index")
     assert paths["rep_idx"] == str(tmp_path / "rep_idx" / "hs")
     assert not paths["bowtie_index_user"]
     # nothing inside the repository's tracked annotation dir is written to
@@ -74,8 +74,8 @@ def test_resource_paths_default(defaults, repo_dir, tmp_path):
 def test_resource_paths_mouse(defaults, repo_dir, tmp_path):
     cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path), organism="mm")
     paths = resource_paths(cfg, repo_dir)
-    assert genome_id(cfg) == "GRCm39_gencode_M35"
-    assert paths["trna_annot"].endswith(os.path.join("annotation", "mm", "rds_files", "trna.rds"))
+    assert genome_id(cfg) == "GRCm39_gencode_M39"
+    assert paths["trna_annot"] == str(tmp_path / "GRCm39_gencode_M39" / "trna_annotation.rds")
 
 
 def test_resource_paths_user_files(defaults, repo_dir, tmp_path):

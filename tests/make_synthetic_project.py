@@ -24,8 +24,45 @@ ADAPTER3 = "TGGAATTCTCGGGTGCCAAGG"
 READ_LEN = 50
 
 
+def write_annotation_sources(data: str, sites) -> dict:
+    """GtRNAdb archive + UCSC rmsk + chromAlias in their original formats.
+
+    A high-confidence tRNA covers binding site 0 (same strand), so its cluster
+    must be annotated as tRNA (tRNA ranks above protein_coding). The UCSC-style
+    scaffold name in the alias table checks the name translation.
+    """
+    import io
+    import tarfile
+
+    chrom, centre, strand = sites[0]
+    start0, end = centre - 45, centre + 45
+    bed = (f"{chrom}\t{start0}\t{end}\ttRNA-Leu-CAG-1-1\t1000\t{strand}\t{start0}\t{end}\t0\t1\t{end - start0},\t0,\n"
+           f"chrUn_SYN01v1\t9\t81\ttRNA-Gly-CCC-2-1\t1000\t+\t9\t81\t0\t1\t72,\t0,\n")
+    header = "Sequence\t\ttRNA\tBounds\n" + "Name\ttRNA#\tBegin\tEnd\n" + "--------\t------\t-----\t------\n"
+    files = {
+        "syn1-tRNAs.bed": bed,
+        "syn1-tRNAs_name_map.txt": f"tRNAscan-SE_id\tGtRNAdb_id\n{chrom}.trna1\ttRNA-Leu-CAG-1-1\nchrUn_SYN01v1.trna1\ttRNA-Gly-CCC-2-1\n",
+        "syn1-tRNAs-confidence-set.out": header + f"{chrom}\t1\t{end}\t{start0 + 1}\tLeu\tCAG\t0\t0\t80\t60\t20\tInf\tLeu\t100\tcytosolic\thigh confidence set\n",
+    }
+    trna = os.path.join(data, "syn1-tRNAs.tar.gz")
+    with tarfile.open(trna, "w:gz") as tar:
+        for name, text in files.items():
+            raw = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            tar.addfile(info, io.BytesIO(raw))
+    rmsk = os.path.join(data, "rmsk.txt.gz")
+    with gzip.open(rmsk, "wt") as handle:
+        handle.write("585\t463\t13\t6\t17\tchr2\t100\t300\t-1\t+\tAluY\tSINE\tAlu\t1\t300\t0\t1\n")
+        handle.write("585\t463\t13\t6\t17\tchrUn_SYN01v1\t100\t300\t-1\t+\tL1HS\tLINE\tL1\t1\t300\t0\t2\n")
+    alias = os.path.join(data, "chromAlias.txt")
+    with open(alias, "w") as handle:
+        handle.write("# sequenceName\talias names\nchr1\t1\nchr2\t2\nchrUn_SYN01v1\tSYN01.1\n")
+    return {"trna_source": trna, "rmsk_source": rmsk, "chrom_alias_source": alias}
+
+
 def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: int = 150,
-                 background: int = 400, samples=("siteA", "siteB")) -> dict:
+                 background: int = 400, samples=("siteA", "siteB"), annotation_sources: bool = True) -> dict:
     rng = random.Random(seed)
     os.makedirs(outdir, exist_ok=True)
     data = os.path.join(outdir, "data")
@@ -34,7 +71,9 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
     os.makedirs(work, exist_ok=True)
 
     chroms = {"chr1": "".join(rng.choice("ACGT") for _ in range(20000)),
-              "chr2": "".join(rng.choice("ACGT") for _ in range(15000))}
+              "chr2": "".join(rng.choice("ACGT") for _ in range(15000)),
+              # small scaffold named like GENCODE (GenBank accession), UCSC calls it chrUn_SYN01v1
+              "SYN01.1": "".join(rng.choice("ACGT") for _ in range(1000))}
     genome = write_fasta(os.path.join(data, "genome.fa"), chroms)
 
     # binding sites: (chrom, centre, strand)
@@ -98,6 +137,8 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
         "paralyzer_memory": "1G",
         "cutadapt_params1": "-m 18 -M 40",
     }
+    if annotation_sources:
+        config.update(write_annotation_sources(data, sites))
     config_path = os.path.join(outdir, "config.yaml")
     with open(config_path, "w") as handle:
         yaml.safe_dump(config, handle)

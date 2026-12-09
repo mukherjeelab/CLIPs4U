@@ -146,6 +146,51 @@ retried automatically). Config: `test_data/ZFP36.yaml`, 14 cores.
   index 42 min); analysis 42 min, of which **MEME took 35 min**, conversion stats 2 min, annotation 0.5 min,
   bigWigs and report < 2 min.
 
+## Phase 1 – reference update, annotation from primary sources, test data
+
+### GENCODE v50 / M39 as defaults
+* Defaults raised from human v45 / mouse M35 to the latest releases **v50 / M39** (they include the
+  v47 annotation overhaul). The basic primary-assembly GTF grows from 63,241 to 78,941 genes and from
+  118,011 to 347,669 transcripts (lncRNA genes 19,370 → 35,020). All v50 gene types are ranked in
+  `annotation/hs/annot_categories.txt`.
+* New rule `check_annotation_categories` writes `qc/annotation_categories_check.txt` and warns about GTF
+  gene types missing from the rank file (their overlaps would silently be ignored).
+  Tests: `test_annotation_check.py`.
+
+### tRNA and repeat annotation built from scratch (bundled RDS files removed)
+The pre-built `annotation/{hs,mm}/rds_files/{trna,repeats}.rds` (unknown provenance; ~90 MB) were removed.
+New rules (`rules/annotation_resources.smk`) build both for the selected assembly:
+
+| | source | processing |
+|---|---|---|
+| tRNA | GtRNAdb archive (`Hsapi38/hg38`, `Mmusc39/mm39`, `Mmusc10/mm10`) | BED + name map + high-confidence set + detailed output → `gene_type` `tRNA` (high-confidence, 432 human) or `Pseudo_tRNA` (187), isotype, introns kept; mature tRNA FASTA extracted for Phase 2 |
+| repeats | UCSC RepeatMasker `rmsk.txt.gz` | `gene_type` `repeat`, repeat class / name / family |
+| names | UCSC `chromAlias.txt` | UCSC names (`chr1_KI270713v1_random`) translated to the genome's names (`KI270713.1`; Ensembl-style `1` also works); features on sequences absent from the genome (alt/fix contigs) are dropped and reported |
+
+* Sources are configurable: `trna_source`, `rmsk_source`, `chrom_alias_source` (`""` = default for the
+  GENCODE assembly, `"none"` = off, otherwise URL or local path). For a user-supplied genome there is no
+  default; without sources empty tables are used and a warning is printed.
+* The downloader accepts local paths and rejects non-gzip / HTML content (GtRNAdb answers `http://` with an
+  HTML redirect page, which was saved as `*.tar.gz`), sends a generic `CLIPs4U-workflow` User-Agent
+  (GtRNAdb returns 403 to Python's default agent) and backs off between retries (15 s, 30 s, 45 s) –
+  the EBI FTP server repeatedly refused connections for minutes during testing.
+* hg38 check: 619 tRNA loci (432 high confidence; intron coordinates identical to tRNAscan-SE output);
+  5,330,895 repeats kept, 352,795 dropped on 518 alt/fix contigs (old RDS: 5,317,291).
+* Bug fixed on the way: the old mouse tRNA RDS used the isotype as `gene_type` (`Glu_tRNA`, ...), which had
+  no rank, so **mouse tRNA overlaps were dropped** from the annotation. The annotation script now also
+  normalises such types.
+* Tests: parsers, name translation, CLI, unsafe archives, source resolution (`test_annotation_check.py`);
+  dry-run tests for GENCODE / custom / user-supplied sources; integration tests: a synthetic GtRNAdb archive,
+  rmsk table and chromAlias (with a UCSC-named scaffold) – the cluster on a planted high-confidence tRNA is
+  annotated `tRNA` (ranked above the overlapping protein-coding gene); and a run without any sources.
+
+### Test data
+* `test_data/ZFP36.fq.gz` (git-lfs, not downloadable: LFS is disabled on GitHub) replaced by
+  `test_data/download_test_data.py`, which fetches SRR1046759 from ENA and checks the MD5.
+* `test_data/ZFP36.yaml`: adapter corrected to the Illumina small-RNA 3' adapter `TCGTATGCCGTCTTCTGCTTG`
+  found in the public reads (the previous adapters matched < 0.1 % of reads → 0.21 % mapped).
+* Without inputs and without the downloaded test file, the workflow stops with a hint to run the script.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

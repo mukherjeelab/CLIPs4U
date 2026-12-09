@@ -34,7 +34,7 @@ Section from default config is shown below.
 ```
 
 Genome file and genomic annotations contains five fields. The first one specify organism. Right now you can choose human or mouse (`"hs"` or `"mm"`). If you want to run your analysis with data from other organism(s) open an issue and|or write an e-mail to marcin.sajek@gmail.com and we will prepare the data and|or modify scripts.
-`genome_fasta` and `gtf` fields contain paths to genome sequence and gtf files. When empty (`""`) both genome and its annotation will be downloaded from gencode. Gencode version of genome and gtf is specified in the `genome_version` field. The default version for human genome is 45 (GRCh38), and for mouse M35 (GRCm39; `35` is accepted as well). Mouse releases M2-M25 use GRCm38.
+`genome_fasta` and `gtf` fields contain paths to genome sequence and gtf files. When empty (`""`) both genome and its annotation will be downloaded from gencode. Gencode version of genome and gtf is specified in the `genome_version` field. The default version for human genome is 50 (GRCh38), and for mouse M39 (GRCm39; `39` is accepted as well). Mouse releases M2-M25 use GRCm38.
 
 **NOTE:** human GENCODE releases must be >= 20 (GRCh38)
 
@@ -43,9 +43,9 @@ Genome file and genomic annotations contains five fields. The first one specify 
 Section from default config is shown below.
 ```  #genome file and genomic annotations
     'organism' : "hs", #(OPTIONAL) allowed values are "hs" for human and "mm" for mouse
-    'genome_fasta' : "", #(OPTIONAL) you can specify your own genome file, if not specified GRCh38/GRCm39 primary assembly from gencode v45 will be automatically downloaded
-    'gtf' : "", #(OPTIONAL) you can specify your own gtf file (compatible with genome), if not specified basic annotation for GRCh38/GRCm39 primary assembly from gencode v45 will be automatically downloaded
-    'genome_version' : "", #(OPTIONAL) you can specify your own genome/gtf version; default: GRCh38/GRCm39 primary assembly from gencode v45/35
+    'genome_fasta' : "", #(OPTIONAL) you can specify your own genome file, if not specified GRCh38/GRCm39 primary assembly from GENCODE (human v50 / mouse M39 by default) will be automatically downloaded
+    'gtf' : "", #(OPTIONAL) you can specify your own gtf file (compatible with genome), if not specified basic annotation for GRCh38/GRCm39 primary assembly from GENCODE (human v50 / mouse M39 by default) will be automatically downloaded
+    'genome_version' : "", #(OPTIONAL) you can specify your own genome/gtf version; default: GRCh38/GRCm39 primary assembly from GENCODE v50/M39
     'annot_rank' : "", #(OPTIONAL) you can specify your own annotation rank file, suggesed when using your own genome; default: CLIPs4U/annotation/{organism}/annot_ranks.txt
 ```
 

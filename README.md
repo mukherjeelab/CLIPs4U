@@ -74,44 +74,7 @@ Steps:
 
 
 ## Usage
-**First,** install git-lfs, to ensure that test data will be correctly downloaded.
-Dependent on your system git-lfs can be installed using the following commands:
-### Ubuntu/Debian
-```
-sudo apt-get update
-sudo apt-get install git-lfs
-```
-### Fedora
-```
-sudo dnf update
-sudo dnf install git-lfs
-```
-### CentOS7/RHEL7
-```
-sudo yum install epel-release
-sudo yum install git-lfs
-```
-### CentOS8/RHEL8
-```
-sudo dnf install epel-release
-sudo dnf install git-lfs
-```
-### openSUSE
-```
-sudo zypper refresh
-sudo zypper install git-lfs
-```
-### Arch linux
-```
-sudo pacman -S git-lfs
-```
-
-Then initialize git-lfs using:
-```
-git lfs install
-```
-
-**Second,** clone the repository using: 
+**First,** clone the repository using:
 ```
 gh repo clone mukherjeelab/CLIPs4U
 ```
@@ -121,19 +84,11 @@ git clone https://github.com/mukherjeelab/CLIPs4U.git
 ```
 or just download zipped package and unpack it.
 
-Ensure that `ZFP36.fq.gz` file in your `test_data` directory has 242MB. After navigating to your CLIPs4U directory and typing `ls -lh test_data` you should have output similar to the one presented below:
+**Second,** download the test dataset (ZFP36 PAR-CLIP, Mukherjee et al. 2014; SRA SRR1046759, 225 MB, MD5-checked):
 ```
-total 242M
--rw-r----- 1 marcin marcin 242M lip 11 20:26 ZFP36.fq.gz
--rw-r----- 1 marcin marcin 3,7K lip 12 12:46 ZFP36.yaml
+python test_data/download_test_data.py
 ```
-If for some reasons your output looks like one below:
-```
-total 4,5K
--rw-r----- 1 sajekmar mukherjee  134 07-12 14:09 ZFP36.fq.gz
--rw-r----- 1 sajekmar mukherjee 3,7K 07-12 14:09 ZFP36.yaml
-```
-and ZFP36.fq.gz has only 134 B download it manually from [repository](https://github.com/mukherjeelab/CLIPs4U/blob/main/test_data/ZFP36.fq.gz) and move to `/path/to/CLIPs4U/test_data`.
+This creates `test_data/ZFP36.fq.gz`. (Git LFS is no longer needed.)
 
 **Third,** create directory for your project, e.g.:
 ```

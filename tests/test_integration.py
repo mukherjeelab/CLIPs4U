@@ -185,8 +185,17 @@ def test_full_workflow_with_annotation_and_report(tmp_path):
     for sample in info["fastqs"]:
         annot = list(csv.DictReader(open(os.path.join(work, "annot", f"{sample}_clusters_annotated.tsv")), delimiter="\t"))
         assert annot
-        # every cluster lies in a planted gene (GENE<i>) and is annotated as protein coding
-        assert all(row["gene_type"] == "protein_coding" and row["gene_name"].startswith("GENE") for row in annot)
+        # site 0 is covered by a planted high-confidence tRNA (ranked above protein_coding),
+        # every other cluster lies in a planted gene (GENE<i>)
+        chrom0, centre0, strand0 = info["sites"][0]
+        for row in annot:
+            at_site0 = (row["chromosome"] == chrom0 and row["strand"] == strand0
+                        and int(row["start"]) <= centre0 + 45 and int(row["end"]) >= centre0 - 44)
+            if at_site0:
+                assert (row["gene_type"], row["gene_name"]) == ("tRNA", "tRNA-Leu-CAG-1-1"), row
+            else:
+                assert row["gene_type"] == "protein_coding" and row["gene_name"].startswith("GENE"), row
+        assert any(r["gene_type"] == "tRNA" for r in annot)
         # BED files are 0-based: the interval reproduces the cluster sequence
         bed = os.path.join(work, "genome_viewer_files", f"{sample}_clusters_unfiltered.bed")
         seqs = {r["ClusterID"]: r["ClusterSequence"] for r in annot}
@@ -201,3 +210,15 @@ def test_full_workflow_with_annotation_and_report(tmp_path):
     report = open(os.path.join(work, "final_report.html")).read()
     assert "Quitting from" not in report and "## Error" not in report
     assert os.path.exists(os.path.join(work, "final_config.json"))
+
+
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie") and _r_packages_available()),
+                    reason="full runtime environment (env.yml) not available")
+def test_annotation_without_trna_and_repeat_sources(tmp_path):
+    """Custom genome and no trna_source / rmsk_source: empty tables, annotation still works."""
+    info = make_project(str(tmp_path), samples=("siteA",), annotation_sources=False)
+    res = run(info["work"], info["config"], ["annot/siteA_clusters_annotated.tsv"])
+    assert res.returncode == 0, res.stderr[-8000:]
+    assert "no trna / rmsk annotation source" in res.stderr
+    annot = list(csv.DictReader(open(os.path.join(info["work"], "annot", "siteA_clusters_annotated.tsv")), delimiter="\t"))
+    assert annot and all(r["gene_type"] == "protein_coding" for r in annot)
