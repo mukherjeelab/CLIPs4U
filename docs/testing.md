@@ -8,7 +8,7 @@ The test suite lives in `tests/` and is run with [pytest](https://pytest.org).
 conda env create -n clips4u -f env.yml      # or any env with snakemake>=8, pysam, pyyaml, pytest
 conda activate clips4u
 pytest                   # unit + dry-run tests, ~10 s, no bioinformatics tools needed
-pytest -m integration    # end-to-end runs on synthetic data, ~20 s, needs the tools from env.yml
+pytest -m integration    # end-to-end runs on synthetic data, ~2 min, needs the tools from env.yml
 pytest -m "integration or not integration"   # everything
 ```
 
@@ -22,7 +22,7 @@ pytest -m "integration or not integration"   # everything
 | `test_conv_stats.py` | mismatch/conversion counting on a hand-built BAM (strand handling, deletions, duplicate/secondary reads, G>A mode, empty PARalyzer output, multi-process mode), PARalyzer 1-based coordinates, **bit-for-bit comparison with the original pysamstats implementation on random data** (`tests/legacy/add_conv_stats_v1.py`) | pysam (+ pysamstats for the legacy comparison, skipped otherwise) |
 | `test_download.py` | MD5SUMS parsing, download + checksum + decompression via `file://` URLs, cleanup on checksum mismatch | Python |
 | `test_workflow_dryrun.py` | the Snakemake DAG: rule selection for bowtie / STAR / repeat removal / 2nd trimming / user-supplied indexes / GENCODE download (mouse URLs), per-sample independence, one FastQC job per sample, threads, config auto-detection, clear errors for invalid config, **dry runs have no side effects**, `--lint` parses | Snakemake |
-| `test_integration.py` (`-m integration`) | full runs on a synthetic PAR-CLIP dataset with bowtie and with STAR, and with repeat removal against the bundled human repeat index: all planted binding sites recovered on the correct strand, PARalyzer coordinates validated against the genome, conversion statistics, logs needed by the report, temporary files removed, **re-running is a no-op**, references reused by another project | cutadapt, seqtk, fastx_toolkit, bowtie, STAR, samtools, PARalyzer, faToTwoBit, FastQC |
+| `test_integration.py` (`-m integration`) | full runs on a synthetic PAR-CLIP dataset with bowtie and with STAR, with repeat removal against the bundled human repeat index, and the complete workflow incl. R annotation, bigWigs, MEME and the HTML report (BED coordinates checked against the genome): all planted binding sites recovered on the correct strand, PARalyzer coordinates validated against the genome, conversion statistics, logs needed by the report, temporary files removed, **re-running is a no-op**, references reused by another project | tools from `env.yml`; each test is skipped if its tools/R packages are missing |
 
 ## Synthetic data
 
@@ -38,6 +38,7 @@ snakemake --snakefile /path/to/CLIPs4U/workflow/Snakefile --directory work --con
 
 ## Not yet covered
 
-* The R steps (annotation, report) are not covered by automated tests yet. They were run manually on the
-  synthetic project (see `docs/dev_changes.md`).
+* The R steps are only covered end-to-end (no unit tests).
+* The legacy-comparison test needs `pysamstats` (`conda install -c bioconda pysamstats`), which is not part of
+  `env.yml`; it is skipped otherwise.
 * No CI is configured yet (planned: GitHub Actions running `pytest` and `pytest -m integration`).

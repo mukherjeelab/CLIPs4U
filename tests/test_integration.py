@@ -163,3 +163,41 @@ def test_repeat_removal_uses_bundled_index(tmp_path):
     # the tarball in the repository is left untouched
     assert os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx.tar.gz"))
     check_outputs(info, info["work"])
+
+
+def _r_packages_available():
+    if not have_tools("Rscript"):
+        return False
+    pkgs = "plyranges,tidyverse,data.table,RCAS,regioneR,GenomeInfoDb,ggpubr,rtracklayer,rmarkdown,DT,fastqcr,metagene2,universalmotif,ggseqlogo"
+    cmd = ["Rscript", "-e", f"quit(status = !all(sapply(strsplit('{pkgs}', ',')[[1]], requireNamespace, quietly = TRUE)))"]
+    return subprocess.run(cmd, capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+                    reason="full runtime environment (env.yml) not available")
+def test_full_workflow_with_annotation_and_report(tmp_path):
+    """Everything in `rule all`: annotation (R), bigWigs, MEME and the HTML report."""
+    info = make_project(str(tmp_path))
+    res = run(info["work"], info["config"], [])
+    assert res.returncode == 0, res.stderr[-8000:]
+    work = info["work"]
+    genome = pysam.FastaFile(info["genome"])
+    for sample in info["fastqs"]:
+        annot = list(csv.DictReader(open(os.path.join(work, "annot", f"{sample}_clusters_annotated.tsv")), delimiter="\t"))
+        assert annot
+        # every cluster lies in a planted gene (GENE<i>) and is annotated as protein coding
+        assert all(row["gene_type"] == "protein_coding" and row["gene_name"].startswith("GENE") for row in annot)
+        # BED files are 0-based: the interval reproduces the cluster sequence
+        bed = os.path.join(work, "genome_viewer_files", f"{sample}_clusters_unfiltered.bed")
+        seqs = {r["ClusterID"]: r["ClusterSequence"] for r in annot}
+        for line in open(bed):
+            chrom, start, end, cid, score, strand = line.split("\t")
+            seq = genome.fetch(chrom, int(start), int(end))
+            assert (seq if strand.strip() == "+" else revcomp(seq)) == seqs[cid]
+        for kind in ("filtered", "unfiltered"):
+            for strand in ("fwd", "rev"):
+                assert os.path.exists(os.path.join(work, "genome_viewer_files", f"{sample}_clusters_{kind}_{strand}.bw"))
+        assert os.path.exists(os.path.join(work, "motif_enrichment", f"{sample}_report.txt"))
+    report = open(os.path.join(work, "final_report.html")).read()
+    assert "Quitting from" not in report and "## Error" not in report
+    assert os.path.exists(os.path.join(work, "final_config.json"))

@@ -19,6 +19,12 @@ each change is tested. Test files are in `tests/`; see [testing.md](testing.md).
 | 10 | Random background for the enrichment plots used the hg38 / mm10 BSgenome packages (wrong for the default mouse assembly GRCm39 and for custom genomes). | Background drawn from the standard chromosomes of the genome actually used (from its `.fai`); BSgenome dependency removed. | manual R run (see §6) |
 | 11 | Non-conversion column hard-coded as `NonT2CConversionCount` in the R script → G>A (6SG) runs would fail in annotation. | Column detected; original name kept in outputs. | `test_cli_ga_column_name` (Python side); R side manual |
 | 12 | Error handling: failures of genome download/indexing were only printed and the run continued; exit-status checks in rules were dead code (`status=$?` after other commands). | Everything is a Snakemake rule (bash strict mode); download retries and raises. | `test_download.py::test_download_md5_mismatch` |
+| 13 | Annotation crashed with current Bioconductor: `plyranges::filter`/`plyranges::mutate` are no longer exported. | Use the dplyr verbs (plyranges provides the GRanges methods). | full-workflow test |
+| 14 | `keepSeqlevels` was only available because the BSgenome packages happened to attach GenomeInfoDb. | `library(GenomeInfoDb)`; added to `env.yml`. | full-workflow test |
+| 15 | `summarise(n = n())` failed when `plyr` (attached by a dependency) masked `dplyr::summarise`. | Calls qualified as `dplyr::summarise` / `dplyr::n` (annotation and report). | full-workflow test |
+| 16 | `RCAS::queryGff` errors when no region overlaps the annotation – happened for random background sets with few clusters. | Overlaps checked first; empty result handled. | full-workflow test |
+| 17 | Report crashed when MEME found no motif (it printed "0 enriched motifs" and then still tried to plot). | Plot only when motifs exist. | full-workflow test |
+| 18 | Report parsed bowtie statistics by fixed line numbers (`sed -n '3p'`); a missing or extra line made the summary table fail. | Parsed by pattern. | full-workflow test |
 
 ## 2. Workflow structure
 
@@ -99,15 +105,23 @@ counted separately). For the same genomic window the counts are identical to the
 
 ## 6. Verification performed
 
-* `pytest`: 113 unit and dry-run tests pass.
-* `pytest -m integration`: 7 end-to-end tests pass (bowtie, STAR, repeat removal) with cutadapt 5.2,
-  bowtie 1.3, STAR 2.7, samtools, PARalyzer 1.5, FastQC.
-* Full workflow including the R annotation, bigWigs, MEME and the HTML report on the synthetic project:
-  see the section *Full run* below.
+* `pytest` (default): 113 unit and dry-run tests, ~10 s.
+* `pytest -m integration`: 8 end-to-end tests on the synthetic dataset:
+  bowtie, STAR, repeat removal with the bundled human repeat index, and the **complete workflow** (annotation,
+  bigWigs, MEME, HTML report).
+* Two environments were used:
+  * `env.yml` built from scratch (Python 3.11, Snakemake 9.27, R 4.5.2, plyranges 1.30, RCAS 1.36):
+    118 passed, 3 skipped (the legacy-comparison tests need `pysamstats`, which is no longer a dependency);
+  * a lean dev env with `pysamstats` but without R: 120 passed, 1 skipped (full-workflow test).
+  Together all 121 tests pass.
+* The full run on the synthetic data recovered every planted binding site on the correct strand,
+  annotated all clusters to the planted genes, produced the bigWigs and a report without errors, and a
+  second invocation reported *Nothing to be done*.
 
 ## 7. Known limitations / next steps
 
-* R steps have no automated tests yet; `annot_groups_and_clusters.R` still relies on column positions.
+* R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
+* With no annotation overlap at all for the *clusters* themselves (not the random background), the annotation script would still fail; unrealistic for real genomes but not handled.
 * Per-rule conda environments / containers (`conda:` directives) not yet introduced – one environment
   for the whole workflow.
 * No CI yet (GitHub Actions planned).

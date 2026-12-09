@@ -132,7 +132,7 @@ for (sample in samples) {
       
     p <- ggbarplot(general_mm %>%
                group_by(mismatch) %>%
-               summarise(counts = sum(counts)) %>%
+               dplyr::summarise(counts = sum(counts)) %>%
                mutate(color = factor(ifelse(mismatch==conv, "red", "gray"))),
                x = 'mismatch', y = 'counts', fill = 'color',
                palette = c('gray', 'red'), main = 'All groups') +
@@ -155,7 +155,7 @@ for (sample in samples) {
           filter(gene_type == category)
         p1 <- ggbarplot(plot_df %>%
                group_by(mismatch) %>%
-               summarise(counts = sum(counts)) %>%
+               dplyr::summarise(counts = sum(counts)) %>%
                mutate(color = factor(ifelse(mismatch==conv, "red", "gray"))),
                x = 'mismatch', y = 'counts', fill = 'color',
                palette = c('gray', 'red'), main = 'mRNA') +
@@ -175,7 +175,7 @@ for (sample in samples) {
           p2 <- ggbarplot(plot_df %>%
                             filter(mRNA_region == subcat) %>%
                             group_by(mismatch) %>%
-                            summarise(counts = sum(counts)) %>%
+                            dplyr::summarise(counts = sum(counts)) %>%
                             mutate(color = factor(ifelse(mismatch==conv, "red", "gray"))),
                    x = 'mismatch', y = 'counts', fill = 'color',
                    palette = c('gray', 'red'), main = subcat) +
@@ -190,7 +190,7 @@ for (sample in samples) {
           filter(gene_type == category)
         p3 <- ggbarplot(plot_df %>%
                group_by(mismatch) %>%
-               summarise(counts = sum(counts)) %>%
+               dplyr::summarise(counts = sum(counts)) %>%
                mutate(color = factor(ifelse(mismatch==conv, "red", "gray"))),
                x = 'mismatch', y = 'counts', fill = 'color',
                palette = c('gray', 'red'), main = category) +
@@ -227,12 +227,14 @@ for (sample in samples) {
       cat("##### #motifs: ", nsites)
       cat("\n")
     }
-    motif_plot <- view_motifs(rna_motifs, tryRC = FALSE, show.names = TRUE, names.pos = 'right') +
-      ggplot2::theme(
-        axis.text.x = ggplot2::element_text(angle = 90, hjust = 1)
-      )
-    saveRDS(motif_plot, paste0("plots/motif_enr_", sample, ".rds"))
-    print(motif_plot)
+    if (length(rna_motifs) > 0) {  # previously plotted even when no motif was found -> crash
+      motif_plot <- view_motifs(rna_motifs, tryRC = FALSE, show.names = TRUE, names.pos = 'right') +
+        ggplot2::theme(
+          axis.text.x = ggplot2::element_text(angle = 90, hjust = 1)
+        )
+      saveRDS(motif_plot, paste0("plots/motif_enr_", sample, ".rds"))
+      print(motif_plot)
+    }
     cat("\n")
   } else {
     cat("##### Motif enrichment analysis was not performed for ", sample, "\n")
@@ -265,9 +267,16 @@ for (sample in samples) {
     nrow()
   if (dir.exists("logs/bowtie_ali")) {
     mr_path <- paste0("logs/bowtie_ali/", sample, ".err")
-    mr <- as.numeric(system(paste("sed -n '3p'", mr_path, "| cut -f 8 -d ' '"), intern = TRUE))
-    ur <- as.numeric(system(paste("sed -n '4p'", mr_path, "| cut -f 7 -d ' '"), intern = TRUE))
-    umr <- as.numeric(system(paste("sed -n '5p'", mr_path, "| cut -f 9 -d ' '"), intern = TRUE))
+    # parse by pattern, not by line number (the "suppressed due to -m" line is
+    # only present with some bowtie options/versions)
+    bowtie_stat <- function(path, pattern) {
+      line <- grep(pattern, readLines(path), value = TRUE, fixed = TRUE)
+      if (length(line) == 0) return(0)
+      as.numeric(sub("^[^:]*: *([0-9]+).*$", "\\1", line[1]))
+    }
+    mr <- bowtie_stat(mr_path, "reads with at least one alignment")
+    ur <- bowtie_stat(mr_path, "reads that failed to align")
+    umr <- bowtie_stat(mr_path, "reads with alignments suppressed")
   } else {
     mr_path <- paste0("ali/", sample, ".Log.final.out")
     mr1 <- as.numeric(system(paste("grep 'Uniquely mapped reads number'", mr_path, "| sed 's/ //g' | cut -f 2"), intern = TRUE))
@@ -397,7 +406,7 @@ for (sample in samples) {
   df_genes <- df %>%
     group_by(gene_type) %>%
     distinct(gene_name) %>%
-    summarise(n = n())  %>%
+    dplyr::summarise(n = dplyr::n())  %>%
     arrange(-n) %>%
     set_colnames(c("gene_type", paste0(sample, "_genes")))
   gene_types_df <- left_join(gene_types_df, df_clusters) %>%

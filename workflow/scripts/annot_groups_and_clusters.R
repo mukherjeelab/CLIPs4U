@@ -4,6 +4,7 @@ suppressWarnings(suppressMessages(library(magrittr)))
 suppressWarnings(suppressMessages(library(data.table)))
 suppressWarnings(suppressMessages(library(RCAS)))
 suppressWarnings(suppressMessages(library(regioneR)))
+suppressWarnings(suppressMessages(library(GenomeInfoDb)))  # keepSeqlevels, seqlevels
 #suppressWarnings(suppressMessages(library(Biostrings)))
 #suppressWarnings(suppressMessages(library(metagene2)))
 suppressWarnings(suppressMessages(library(ggpubr)))
@@ -74,7 +75,7 @@ if (nrow(groups_file) > 0) {
   groups_mrna_tmp <- groups_general_annot_tmp %>%
     filter(gene_type == 'protein_coding')
   groups_mrna_gr_tmp <- groups_file_gr %>%
-    plyranges::filter(GroupID %in% groups_mrna_tmp$query_GroupID)
+    dplyr::filter(GroupID %in% groups_mrna_tmp$query_GroupID)
   groups_mrna_ov_tmp <- lapply(txdbFeatures, function(x) GenomicRanges::findOverlaps(groups_mrna_gr_tmp, 
                                                                               x))
   groups_cds <- as.data.frame(groups_mrna_ov_tmp[6]) %>%
@@ -166,7 +167,7 @@ if (nrow(clust_file) > 0) {
   clust_mrna_tmp <- clust_general_annot_tmp %>%
     filter(gene_type == 'protein_coding')
   clust_mrna_gr_tmp <- clust_file_gr %>%
-    plyranges::filter(ClusterID %in% clust_mrna_tmp$query_ClusterID)
+    dplyr::filter(ClusterID %in% clust_mrna_tmp$query_ClusterID)
   clust_mrna_ov_tmp <- lapply(txdbFeatures, function(x) GenomicRanges::findOverlaps(clust_mrna_gr_tmp, 
                                                                               x))
   clust_cds <- as.data.frame(clust_mrna_ov_tmp[6]) %>%
@@ -256,17 +257,22 @@ if (nrow(clust_file) > 0) {
     set.seed(seed)
     iter <- paste0("iter_", which(seeds == seed))
     rand_regions <- regioneR::randomizeRegions(clust_file_gr2, genome = genome_ver) %>%
-      plyranges::mutate(id = paste0("rand_", seq_along(clust_file_gr2)))
+      dplyr::mutate(id = paste0("rand_", seq_along(clust_file_gr2)))
     strand(rand_regions) <- strand(clust_file_gr2)
-    general_annot_tmp_gr <- queryGff(queryRegions = rand_regions, gffData = merged_annot_stand)
-    general_annot_tmp <- as.data.frame(general_annot_tmp_gr) %>%
-      mutate(gene_type = gsub('tRNAscan', 'tRNA', gene_type),
-             annot_rank = annot_rank$rank[match(gene_type, annot_rank$category)]) %>%
-      filter(is.na(annot_rank) == FALSE) %>%
-      group_by(query_id) %>%
-      filter(annot_rank == min(annot_rank)) %>%
-      distinct(query_id, .keep_all = TRUE) %>%
-      mutate(gene_type = factor(gene_type))
+    # RCAS::queryGff fails when nothing overlaps (possible with few clusters)
+    if (length(GenomicRanges::findOverlaps(rand_regions, merged_annot_stand)) > 0) {
+      general_annot_tmp_gr <- queryGff(queryRegions = rand_regions, gffData = merged_annot_stand)
+      general_annot_tmp <- as.data.frame(general_annot_tmp_gr) %>%
+        mutate(gene_type = gsub('tRNAscan', 'tRNA', gene_type),
+               annot_rank = annot_rank$rank[match(gene_type, annot_rank$category)]) %>%
+        filter(is.na(annot_rank) == FALSE) %>%
+        group_by(query_id) %>%
+        filter(annot_rank == min(annot_rank)) %>%
+        distinct(query_id, .keep_all = TRUE) %>%
+        mutate(gene_type = factor(gene_type))
+    } else {
+      general_annot_tmp <- data.frame(query_id = character(), gene_type = factor())
+    }
     cats_cts <- plyr::count(general_annot_tmp$gene_type) %>%
       rbind(tibble(x = "unannotated_region",
                    freq = length(rand_regions) - nrow(general_annot_tmp))) %>%
@@ -275,7 +281,7 @@ if (nrow(clust_file) > 0) {
     mrna_tmp <- general_annot_tmp %>%
       filter(gene_type == 'protein_coding')
     mrna_gr_tmp <- rand_regions %>%
-      plyranges::filter(id %in% mrna_tmp$query_id)
+      dplyr::filter(id %in% mrna_tmp$query_id)
     mrna_ov_tmp <- lapply(txdb_stand, function(x) GenomicRanges::findOverlaps(mrna_gr_tmp, 
                                                                               x))
     cds <- as.data.frame(mrna_ov_tmp[6]) %>%
@@ -308,7 +314,7 @@ if (nrow(clust_file) > 0) {
       filter(rank == min(rank)) %>%
       distinct(id, .keep_all = TRUE) %>%
       group_by(category) %>%
-      summarise(counts = n()) %>%
+      dplyr::summarise(counts = dplyr::n()) %>%
       set_colnames(c("x", iter))
     cats_mrna <- left_join(cats_mrna, df_mrna_tmp)
   }
