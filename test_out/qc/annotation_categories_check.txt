@@ -1,0 +1,4 @@
+GTF: /DATA/CLIPs4U/resources/GRCh38_gencode_50/annotation.gtf
+rank file: /DATA/CLIPs4U/annotation/hs/annot_categories.txt
+gene types in GTF: 38, genes: 78941
+all gene types are ranked

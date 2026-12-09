@@ -12,7 +12,7 @@ Legend: ☐ to do · ◐ in progress · ☑ done
 Done; see [dev_changes.md](dev_changes.md). Validated on synthetic data and on the ZFP36 PAR-CLIP
 (SRR1046759): 2,997 clusters vs 2,922 with the old pipeline, 81 % overlap, ARE motif recovered.
 
-## Phase 1 – Reference update, annotation sources, test data ◐
+## Phase 1 – Reference update, annotation sources, test data ☑
 1. ☑ Default GENCODE release → **human v50 / mouse M39** (latest; include the v47 annotation update).
    * check every `gene_type` of the new GTFs against `annotation/{hs,mm}/annot_categories.txt`
      (unranked types are silently reported as unannotated) and add a check that warns about them;
@@ -23,7 +23,8 @@ Done; see [dev_changes.md](dev_changes.md). Validated on synthetic data and on t
    (the public reads carry `TCGTATGCCGTCTTCTGCTTG`).
 3. ☑ tRNA (GtRNAdb) and repeat (UCSC rmsk) annotation built from scratch for the selected assembly,
    bundled RDS files removed (user request).
-4. ◐ Re-run ZFP36 on v50 with the new annotation and compare with the v45 run; refresh `test_out/`.
+4. ☑ Re-run ZFP36 on v50 with the new annotation and compare with the v45 run; `test_out/` refreshed
+   (unannotated clusters 471 → 199; 103 rRNA-derived clusters on rDNA scaffolds now recognised).
 
 ## Phase 2 – Mature small-RNA reference and false-conversion masking ◐
 Design decisions (agreed):

@@ -191,6 +191,30 @@ New rules (`rules/annotation_resources.smk`) build both for the selected assembl
   found in the public reads (the previous adapters matched < 0.1 % of reads → 0.21 % mapped).
 * Without inputs and without the downloaded test file, the workflow stops with a hint to run the script.
 
+### ZFP36 on GENCODE v50 with the rebuilt annotation (Phase 1 validation)
+Same data / config as the v45 run (SRR1046759, Illumina 3' adapter), 14 cores: 1 h 33 min in total
+(bowtie index ≈ 50 min, MEME 35 min, annotation 4 min instead of 0.5 min because of 3× more transcripts),
+peak RSS 14.8 GB (8.4 GB with v45). Clusters and conversion statistics are identical to v45 (the genome
+sequence did not change); only the annotation differs:
+
+| | old pipeline | dev v45 | dev v50 |
+|---|---|---|---|
+| clusters / conversion specificity > 0.6 | 2,922 / 2,331 | 2,997 / 2,382 | 2,997 / 2,382 |
+| protein coding / lncRNA | 1,946 / 269 | 1,994 / 290 | 2,036 / 427 |
+| unannotated | 480 | 471 | **199** |
+| repeat | 133 | 141 | 234 |
+| 3'UTR / CDS / intron | 1,563 / 54 / 238 | 1,607 / 58 / 237 | 1,671 / 69 / 214 |
+| protein-coding target genes | 1,424 | 1,460 | 1,482 (1,445 shared with v45) |
+
+* 134 formerly unannotated clusters are lncRNA in v50, 35 protein coding (larger annotation).
+* **103 formerly unannotated clusters are rRNA repeats (LSU 71, SSU 32) on the unplaced scaffolds GL000220.1,
+  KI270733.1 and KI270442.1** (rDNA fragments). The old repeat RDS only covered the 25 primary chromosomes;
+  the chromAlias translation now includes scaffolds. ~3.4 % of the ZFP36 clusters thus come from rRNA reads –
+  a direct motivation for the 45S contig of Phase 2.
+* The rebuilt tRNA annotation gives the same tRNA cluster count (37).
+* `test_out/` was refreshed with this run (paths in `final_config.json` replaced by placeholders; its `rep_idx`
+  value predates Phase 2.1 and was unused, `rem_rep: false`). `metadata.json` is no longer produced.
+
 ## Phase 2 – mature small-RNA reference and false-conversion masking (in progress)
 
 ### 2.1 Repeat / abundant-RNA filter library rebuilt from primary sources

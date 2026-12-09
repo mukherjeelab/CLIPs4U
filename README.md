@@ -138,7 +138,7 @@ Every run generates multiple output files. The most important one are:
 
 **NOTE:** For reproducibility purposes final_config.json will be created in your working directory. This file will contain all default and computed parameters alongside user defined parameters.
 
-**NOTE:** Example output files for test data can be found in `test_out`. Please compare your output from test run with these files. Consider you will have more output files. In test_out we are storing only the most important ones.
+**NOTE:** Example output files for the test data (ZFP36, SRR1046759, `test_data/ZFP36.yaml`, GENCODE v50) can be found in `test_out`. Please compare your output from test run with these files. Consider you will have more output files. In test_out we are storing only the most important ones. Paths in `test_out/final_config.json` are replaced by placeholders (`<CLIPs4U>`, `<workdir>`).
 
 ## Testing
 The test suite lives in `tests/` and uses [pytest](https://pytest.org):
