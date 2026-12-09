@@ -1,0 +1,194 @@
+"""Dry-run tests of the Snakemake DAG (fast, no bioinformatics tools needed)."""
+
+import gzip
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from conftest import REPO
+
+SNAKEFILE = os.path.join(REPO, "workflow", "Snakefile")
+
+
+def snakemake(workdir, *args, configfile=None):
+    cmd = [sys.executable, "-m", "snakemake", "--snakefile", SNAKEFILE, "--directory", str(workdir),
+           "--cores", "4", "--dry-run", "--printshellcmds"]
+    cmd += list(args)  # targets must come before --configfile (which takes nargs)
+    if configfile:
+        cmd += ["--configfile", str(configfile)]
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def job_counts(output: str) -> dict:
+    """Parse the 'Job stats' table printed by a dry run."""
+    counts = {}
+    in_table = False
+    for line in output.splitlines():
+        if line.startswith("Job stats:"):
+            in_table = True
+            continue
+        if in_table:
+            m = re.match(r"^(\S+)\s+(\d+)\s*$", line)
+            if m and m.group(1) != "total":
+                counts[m.group(1)] = int(m.group(2))
+            elif line.strip().startswith("total"):
+                break
+    return counts
+
+
+@pytest.fixture
+def project(tmp_path):
+    """Working directory with two FASTQ files, a fake genome/GTF and a config."""
+    work = tmp_path / "work"
+    work.mkdir()
+    for name in ("s1", "s2.rep1"):
+        with gzip.open(work / f"{name}.fq.gz", "wt") as handle:
+            handle.write("@r\nACGT\n+\nIIII\n")
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "genome.fa").write_text(">chr1\nACGT\n")
+    (data / "genes.gtf").write_text("")
+
+    def make_config(**kw):
+        cfg = {
+            "three_prime_adapter": "TCGTATGCCGTCTTCTGCTTG",
+            "genome_fasta": str(data / "genome.fa"),
+            "gtf": str(data / "genes.gtf"),
+            "resources_dir": str(tmp_path / "resources"),
+            "threads": 4,
+        }
+        cfg.update(kw)
+        path = tmp_path / "config.yaml"
+        path.write_text(yaml.safe_dump(cfg))
+        return path
+
+    return work, make_config
+
+
+PER_SAMPLE = ["fastqc", "trim_adapters_r1", "collapse_reads", "prepare_paralyzer_ini", "run_paralyzer",
+              "sort_paralyzer_reads", "calc_conv_stats", "annotate_groups_and_clusters", "create_bigwigs",
+              "motif_enrichment"]
+
+
+def test_default_dag(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config())
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    for rule in PER_SAMPLE + ["genome_alignment_bowtie"]:
+        assert counts.get(rule) == 2, (rule, counts)
+    for rule in ["link_user_genome", "link_user_gtf", "faidx_genome", "genome_2bit", "main_annotation_rds",
+                 "bowtie_index", "generate_report", "all"]:
+        assert counts.get(rule) == 1, (rule, counts)
+    for rule in ["trim_adapters_r2", "remove_rep", "star_index", "genome_alignment_star", "download_genome",
+                 "extract_rep_index", "move_trimmed_files", "copy_collapsed_files"]:
+        assert rule not in counts, (rule, counts)
+
+
+def test_dry_run_has_no_side_effects(project, tmp_path):
+    work, make_config = project
+    before = set(os.listdir(work))
+    res = snakemake(work, configfile=make_config())
+    assert res.returncode == 0, res.stderr
+    assert set(os.listdir(work)) - before <= {".snakemake"}
+    assert not (tmp_path / "resources").exists()
+    # the repository itself is not modified either (old code extracted/deleted rep_idx.tar.gz)
+    assert os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx.tar.gz"))
+    assert not os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx"))
+
+
+def test_star_rem_rep_second_trim(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(aligner="STAR", rem_rep=True, cutadapt_params2="-a AAAAAAAA -m 15"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    for rule in ["genome_alignment_star", "remove_rep", "trim_adapters_r2"]:
+        assert counts.get(rule) == 2, (rule, counts)
+    for rule in ["star_index", "extract_rep_index"]:
+        assert counts.get(rule) == 1, (rule, counts)
+    assert "bowtie_index" not in counts and "genome_alignment_bowtie" not in counts
+    assert "--outFileNamePrefix ali/s1." in res.stdout  # -> ali/s1.Log.final.out read by the report
+
+
+def test_user_supplied_indexes_are_not_rebuilt(project, tmp_path):
+    work, make_config = project
+    (tmp_path / "bt").mkdir()
+    res = snakemake(work, configfile=make_config(bowtie_index_dir=str(tmp_path / "bt")))
+    assert res.returncode == 0, res.stderr
+    counts = job_counts(res.stdout)
+    assert "bowtie_index" not in counts
+    assert f"-x {tmp_path / 'bt' / 'bwt'}" in res.stdout
+
+
+def test_samples_are_processed_independently(project):
+    # regression: every per-sample rule used to depend on all samples' previous step
+    work, make_config = project
+    res = snakemake(work, "stats/s1_clusters_conv_stats.tsv", configfile=make_config())
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts["calc_conv_stats"] == 1
+    assert counts["trim_adapters_r1"] == 1
+    assert "fastqc" not in counts
+    assert "s2.rep1" not in res.stdout
+
+
+def test_one_fastqc_job_per_sample(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config())
+    fastqc_cmds = [l for l in res.stdout.splitlines() if l.strip().startswith("fastqc --quiet")]
+    assert len(fastqc_cmds) == 2
+    assert all(l.count(".fq.gz") == 1 for l in fastqc_cmds)
+
+
+def test_mouse_gencode_download(project):
+    work, make_config = project
+    cfg = make_config(organism="mm", genome_fasta="", gtf="")
+    res = snakemake(work, configfile=cfg)
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("download_genome") == 1 and counts.get("download_gtf") == 1
+    assert "Gencode_mouse/release_M35/GRCm39.primary_assembly.genome.fa.gz" in res.stdout
+    assert "Gencode_human" not in res.stdout
+
+
+def test_threads_are_declared_not_hardcoded(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(threads=3))
+    assert res.returncode == 0
+    assert "bowtie -v 1 -m 10 --best --strata -S -p 3" in res.stdout
+
+
+def test_config_autodetected_in_workdir(project):
+    work, make_config = project
+    cfg = make_config()
+    (work / "my_config.yaml").write_text(open(cfg).read())
+    res = snakemake(work)
+    assert res.returncode == 0, res.stderr
+    assert "Using" in res.stderr and "my_config.yaml" in res.stderr
+
+
+def test_invalid_config_fails_with_clear_message(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(three_prime_adapter="", aligner="bwa"))
+    assert res.returncode != 0
+    assert "adapter" in (res.stderr + res.stdout)
+
+
+def test_wrong_aligner_message(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(aligner="bwa"))
+    assert res.returncode != 0
+    assert "Unknown aligner" in (res.stderr + res.stdout)
+
+
+def test_lint(project):
+    work, make_config = project
+    cmd = [sys.executable, "-m", "snakemake", "--snakefile", SNAKEFILE, "--directory", str(work),
+           "--configfile", str(make_config()), "--lint"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    # lint warnings are reported but must not crash the parser
+    assert "Traceback" not in res.stderr, res.stderr

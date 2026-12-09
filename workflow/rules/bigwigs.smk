@@ -1,43 +1,34 @@
 rule create_bigwigs:
-    group: lambda wildcards: wildcards.sample
+    # CPM-normalised strand-specific coverage of reads inside clusters.
+    # --effectiveGenomeSize was dropped: it is only used for RPGC
+    # normalisation, and it made custom genomes impossible.
     input:
-        expand(f"{cwd}/genome_viewer_files/{{sample}}_clusters_unfiltered.bed", sample=sample_names.keys()),
-        bam=lambda wildcards: f"{cwd}/PARalyzer/{wildcards.sample}_PARalyzer_Utilized.bam",
-        filt_bed=lambda wildcards: f"{cwd}/genome_viewer_files/{wildcards.sample}_clusters_filtered.bed",
-        unfilt_bed=lambda wildcards: f"{cwd}/genome_viewer_files/{wildcards.sample}_clusters_unfiltered.bed"
+        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
+        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
+        filt_bed="genome_viewer_files/{sample}_clusters_filtered.bed",
+        unfilt_bed="genome_viewer_files/{sample}_clusters_unfiltered.bed",
     output:
-        bw_report=f"{cwd}/genome_viewer_files/{{sample}}_report.txt"
-    params:
-        t=num_cores,
-        eff_size=eff_size
+        bw_report="genome_viewer_files/{sample}_report.txt",
+    threads: THREADS
     log:
-        out_log = f"{cwd}/logs/bed_to_bigwig/{{sample}}.log",
-        err_log = f"{cwd}/logs/bed_to_bigwig/{{sample}}.err"
+        "logs/bed_to_bigwig/{sample}.log",
     shell:
         """
-        echo "Running create_bigwigs"
-
-        line_count_filt=$(wc -l < {input.filt_bed} | tr -d ' ')
-        line_count_unfilt=$(wc -l < {input.unfilt_bed} | tr -d ' ')
-
-        if [ $line_count_filt -gt 0 ]; then
-            bedtools intersect -abam {input.bam} -b {input.filt_bed} -s > genome_viewer_files/{wildcards.sample}_clusters_filtered.bam 2>> {log.err_log}
-            samtools index genome_viewer_files/{wildcards.sample}_clusters_filtered.bam
-            bamCoverage -b genome_viewer_files/{wildcards.sample}_clusters_filtered.bam -o genome_viewer_files/{wildcards.sample}_clusters_filtered_fwd.bw --binSize 1 --effectiveGenomeSize {params.eff_size} -p {params.t} --normalizeUsing CPM --filterRNAstrand forward >> {log.out_log} 2>> {log.err_log}
-            bamCoverage -b genome_viewer_files/{wildcards.sample}_clusters_filtered.bam -o genome_viewer_files/{wildcards.sample}_clusters_filtered_rev.bw --binSize 1 --effectiveGenomeSize {params.eff_size} -p {params.t} --normalizeUsing CPM --filterRNAstrand reverse >> {log.out_log} 2>> {log.err_log}
-        else
-            echo "{input.filt_bed} is empty" >> {log.out_log}
-        fi
-
-        if [ $line_count_unfilt -gt 0 ]; then
-            bedtools intersect -abam {input.bam} -b {input.unfilt_bed} -s > genome_viewer_files/{wildcards.sample}_clusters_unfiltered.bam 2>> {log.err_log}
-            samtools index genome_viewer_files/{wildcards.sample}_clusters_unfiltered.bam
-            bamCoverage -b genome_viewer_files/{wildcards.sample}_clusters_unfiltered.bam -o genome_viewer_files/{wildcards.sample}_clusters_unfiltered_fwd.bw --binSize 1 --effectiveGenomeSize {params.eff_size} -p {params.t} --normalizeUsing CPM --filterRNAstrand forward >> {log.out_log} 2>> {log.err_log}
-            bamCoverage -b genome_viewer_files/{wildcards.sample}_clusters_unfiltered.bam -o genome_viewer_files/{wildcards.sample}_clusters_unfiltered_rev.bw --binSize 1 --effectiveGenomeSize {params.eff_size} -p {params.t} --normalizeUsing CPM --filterRNAstrand reverse >> {log.out_log} 2>> {log.err_log}
-            cat {log.out_log} >> {output.bw_report}
-            cat {log.err_log} >> {output.bw_report}
-        else
-            echo "{input.unfilt_bed} is empty" >> {log.out_log}
-            cat {log.out_log} >> {output.bw_report}
-        fi
+        : > {log}
+        for kind in filtered unfiltered; do
+            bed=genome_viewer_files/{wildcards.sample}_clusters_$kind.bed
+            bam=genome_viewer_files/{wildcards.sample}_clusters_$kind.bam
+            if [ -s "$bed" ]; then
+                bedtools intersect -abam {input.bam} -b "$bed" -s > "$bam" 2>> {log}
+                samtools index "$bam" 2>> {log}
+                for strand in forward reverse; do
+                    suffix=$([ "$strand" = forward ] && echo fwd || echo rev)
+                    bamCoverage -b "$bam" -o genome_viewer_files/{wildcards.sample}_clusters_${{kind}}_$suffix.bw \
+                        --binSize 1 -p {threads} --normalizeUsing CPM --filterRNAstrand $strand >> {log} 2>&1
+                done
+            else
+                echo "$bed is empty, no bigWig created" >> {log}
+            fi
+        done
+        cp {log} {output.bw_report}
         """

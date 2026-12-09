@@ -1,0 +1,17 @@
+# downloaded / generated references (see resources_dir in the config)
+/resources/
+/genome/
+/bowtie_index/
+/star_index/
+/annotation/*/rep_idx/
+
+# snakemake / python
+.snakemake/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# editors
+.idea/
+.vscode/
+*.swp

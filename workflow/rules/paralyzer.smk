@@ -1,129 +1,71 @@
 rule prepare_paralyzer_ini:
-    group: lambda wildcards: wildcards.sample
     input:
-        expand(f"{cwd}/ali/{{sample}}.aligned.mapped.sorted.sam", sample=sample_names.keys()),
-        sam=lambda wildcards: f"{cwd}/ali/{wildcards.sample}.aligned.mapped.sorted.sam"
+        sam="ali/{sample}.aligned.mapped.sorted.sam",
+        genome_2bit=REF["genome_2bit"],
     output:
-        paralyzer_ini=f"{cwd}/PARalyzer/{{sample}}.ini"
+        ini="PARalyzer/{sample}.ini",
     params:
-        genome_2bit=get_2bit_path(),
-        bandwidth=params["BANDWIDTH"],
-        conv=params["CONVERSION"],
-        min_read_cnt_group=params["MINIMUM_READ_COUNT_PER_GROUP"],
-        min_read_cnt_clust=params["MINIMUM_READ_COUNT_PER_CLUSTER"],
-        min_read_cnt_kde=params["MINIMUM_READ_COUNT_FOR_KDE"],
-        min_clust_size=params["MINIMUM_CLUSTER_SIZE"],
-        min_conv_loc_clust=params["MINIMUM_CONVERSION_LOCATIONS_FOR_CLUSTER"],
-        min_conv_cnt_clust=params["MINIMUM_CONVERSION_COUNT_FOR_CLUSTER"],
-        min_read_cnt_clust_incl=params["MINIMUM_READ_COUNT_FOR_CLUSTER_INCLUSION"],
-        min_read_l=params["MINIMUM_READ_LENGTH"],
-        max_non_conv_mism=params["MAXIMUM_NUMBER_OF_NON_CONVERSION_MISMATCHES"],
-        signal_ext=params["signal_extension"],
-        add_nt_signal=params["ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL"],
-        pcr_dups=params["use_pcr_duplicates"]
-    shell:
-        """
-        in_sam="{input.sam}"
-        if [ "{params.pcr_dups}" = "True" ]; then
-            in_sam="{input.sam}=COLLAPSED"
-        fi
-        bandwidth="{params.bandwidth}"
-        conv="{params.conv}"
-        min_read_cnt_group="{params.min_read_cnt_group}"
-        min_read_cnt_clust="{params.min_read_cnt_clust}"
-        min_read_cnt_kde="{params.min_read_cnt_kde}"
-        min_clust_size="{params.min_clust_size}"
-        min_conv_loc_clust="{params.min_conv_loc_clust}"
-        min_conv_cnt_clust="{params.min_conv_cnt_clust}"
-        min_read_cnt_clust_incl="{params.min_read_cnt_clust_incl}"
-        min_read_l="{params.min_read_l}"
-        max_non_conv_mism="{params.max_non_conv_mism}"
-        signal_ext="{params.signal_ext}"
-        add_nt_signal=""
-        if [ "{params.signal_ext}" = "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL" ]; then
-            signal_ext="={params.add_nt_signal}"
-            if [ ! -z "{params.add_nt_signal}" ] && [ "{params.add_nt_signal}" != "['']" ]; then
-                signal_ext="={params.add_nt_signal}"
-            fi
-        fi
-        cat <<EOL > {output.paralyzer_ini}
+        cfg=P,
+        out_prefix="PARalyzer/{sample}",
+    script:
+        "../scripts/write_paralyzer_ini.py"
 
-BANDWIDTH=$bandwidth
-CONVERSION=$conv
-MINIMUM_READ_COUNT_PER_GROUP=$min_read_cnt_group
-MINIMUM_READ_COUNT_PER_CLUSTER=$min_read_cnt_clust
-MINIMUM_READ_COUNT_FOR_KDE=$min_read_cnt_kde
-MINIMUM_CLUSTER_SIZE=$min_clust_size
-MINIMUM_CONVERSION_LOCATIONS_FOR_CLUSTER=$min_conv_loc_clust
-MINIMUM_CONVERSION_COUNT_FOR_CLUSTER=$min_conv_cnt_clust
-MINIMUM_READ_COUNT_FOR_CLUSTER_INCLUSION=$min_read_cnt_clust_incl
-MINIMUM_READ_LENGTH=$min_read_l
-MAXIMUM_NUMBER_OF_NON_CONVERSION_MISMATCHES=$max_non_conv_mism
 
-$signal_ext$add_nt_signal
-
-GENOME_2BIT_FILE={params.genome_2bit}
-SAM_FILE=$in_sam
-
-OUTPUT_DISTRIBUTIONS_FILE=$(pwd)/PARalyzer/{wildcards.sample}.distribution
-OUTPUT_GROUPS_FILE=$(pwd)/PARalyzer/{wildcards.sample}.groups
-OUTPUT_CLUSTERS_FILE=$(pwd)/PARalyzer/{wildcards.sample}.clusters
-OUTPUT_READS_FILE=$(pwd)/PARalyzer/{wildcards.sample}_PARalyzer_Utilized.sam
-
-EOL
-        """
-        
 rule run_paralyzer:
-    group: lambda wildcards: wildcards.sample
     input:
-        expand(f"{cwd}/PARalyzer/{{sample}}.ini", sample=sample_names.keys()),
-        ini_file=lambda wildcards: f"{cwd}/PARalyzer/{wildcards.sample}.ini"
+        ini="PARalyzer/{sample}.ini",
+        sam="ali/{sample}.aligned.mapped.sorted.sam",
+        genome_2bit=REF["genome_2bit"],
     output:
-        bam=f"{cwd}/PARalyzer/{{sample}}_PARalyzer_Utilized.bam",
-        bam_idx=f"{cwd}/PARalyzer/{{sample}}_PARalyzer_Utilized.bam.bai",
-        distr=f"{cwd}/PARalyzer/{{sample}}.distribution",
-        groups=f"{cwd}/PARalyzer/{{sample}}.groups",
-        clusters=f"{cwd}/PARalyzer/{{sample}}.clusters"
+        distr="PARalyzer/{sample}.distribution",
+        groups="PARalyzer/{sample}.groups",
+        clusters="PARalyzer/{sample}.clusters",
+        sam=temp("PARalyzer/{sample}_PARalyzer_Utilized.sam"),
     params:
-        mem=params["paralyzer_memory"]
+        mem=P["paralyzer_memory"] or "4G",
     log:
-        out_log = f"{cwd}/logs/PARalyzer/{{sample}}.log",
-        err_log = f"{cwd}/logs/PARalyzer/{{sample}}.err"
+        out_log="logs/PARalyzer/{sample}.log",
+        err_log="logs/PARalyzer/{sample}.err",
+    shell:
+        "PARalyzer {params.mem} {input.ini} > {log.out_log} 2> {log.err_log}"
+
+
+rule sort_paralyzer_reads:
+    input:
+        "PARalyzer/{sample}_PARalyzer_Utilized.sam",
+    output:
+        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
+        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
+    threads: min(4, THREADS)
+    log:
+        "logs/PARalyzer/{sample}_sort.log",
     shell:
         """
-        mem="{params.mem}"
-
-        PARalyzer $mem {input.ini_file} >> {log.out_log} 2>> {log.err_log}
-        samtools sort -o {output.bam} PARalyzer/{wildcards.sample}_PARalyzer_Utilized.sam  >> {log.out_log} 2>> {log.err_log}
-        samtools index {output.bam} >> {log.out_log} 2>> {log.err_log}
-
-        status=$?
-            if [ $status -ne 0 ]; then
-                echo "Running PARalyzer failed with status $status" >> {log.out_log}
-                cat {log.err_log} >> {log.out_log}
-                exit $status
-            fi
+        samtools sort -@ {threads} -T PARalyzer/{wildcards.sample}.sorttmp -o {output.bam} {input} > {log} 2>&1
+        samtools index {output.bam} >> {log} 2>&1
         """
-        
+
+
 rule calc_conv_stats:
-    group: lambda wildcards: wildcards.sample
     input:
-        expand(f"{cwd}/PARalyzer/{{sample}}_PARalyzer_Utilized.bam.bai", sample=sample_names.keys()),
-        bam=lambda wildcards: f"{cwd}/PARalyzer/{wildcards.sample}_PARalyzer_Utilized.bam",
-        groups=lambda wildcards: f"{cwd}/PARalyzer/{wildcards.sample}.groups",
-        clusters=lambda wildcards: f"{cwd}/PARalyzer/{wildcards.sample}.clusters",
+        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
+        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
+        groups="PARalyzer/{sample}.groups",
+        clusters="PARalyzer/{sample}.clusters",
+        genome=REF["genome"],
+        fai=REF["fai"],
     output:
-        groups_conv=f"{cwd}/stats/{{sample}}_groups_conv_stats.tsv",
-        clusters_conv=f"{cwd}/stats/{{sample}}_clusters_conv_stats.tsv"
+        groups="stats/{sample}_groups_conv_stats.tsv",
+        clusters="stats/{sample}_clusters_conv_stats.tsv",
     params:
-        script=os.path.join(parpipe2_dir, "workflow", "scripts", "add_conv_stats.py"),
-        genome=get_genome_path(),
-        t=num_cores,
-        conv=params["CONVERSION"]
+        script=os.path.join(workflow.basedir, "scripts", "add_conv_stats.py"),
+        conv=P["CONVERSION"],
+    threads: THREADS
     log:
-        out_log = f"{cwd}/logs/conv_stats/{{sample}}.log",
-        err_log = f"{cwd}/logs/conv_stats/{{sample}}.err"
+        "logs/conv_stats/{sample}.log",
     shell:
         """
-        python {params.script} --bamfile {input.bam} --groups {input.groups} --clusters {input.clusters} --genome {params.genome} --threads {params.t} --conv "{params.conv}" 2>> {log.err_log}
+        python {params.script} --bamfile {input.bam} --groups {input.groups} --clusters {input.clusters} \
+            --genome {input.genome} --threads {threads} --conv "{params.conv}" \
+            --out-groups {output.groups} --out-clusters {output.clusters} > {log} 2>&1
         """

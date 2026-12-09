@@ -1,0 +1,306 @@
+"""Configuration loading, merging, normalisation and validation."""
+
+from __future__ import annotations
+
+import os
+import warnings
+from collections import OrderedDict
+from typing import Any, Mapping
+
+import yaml
+
+EMPTY = (None, "")
+
+TRUE_VALUES = {"true", "yes", "y", "1", "t"}
+FALSE_VALUES = {"false", "no", "n", "0", "f", ""}
+
+ALIGNERS = {
+    "bowtie": "bowtie", "b": "bowtie", "bt": "bowtie", "bowtie1": "bowtie",
+    "star": "star", "s": "star",
+}
+CONVERSIONS = ("T>C", "G>A")
+SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
+MOTIF_METHODS = ("meme", "dreme", "streme")
+ORGANISMS = ("hs", "mm")
+DEFAULT_GENOME_VERSION = {"hs": "45", "mm": "M35"}
+FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
+BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates")
+STRING_KEYS = (
+    "cutadapt_params1", "cutadapt_params2", "star_rem_reps_params",
+    "bowtie_index_params", "bowtie_map_params", "star_index_params",
+    "star_map_params", "motif_enrichment_params", "paralyzer_memory",
+    "three_prime_adapter", "five_prime_adapter", "genome_fasta", "gtf",
+    "annot_rank", "rep_idx", "bowtie_index_dir", "star_index_dir",
+    "resources_dir", "samplesheet",
+)
+
+
+class ConfigError(ValueError):
+    """Raised when the user configuration is invalid."""
+
+
+def to_bool(value: Any) -> bool:
+    """Interpret YAML/CLI style booleans ("True", 1, "yes", "", None ...)."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value).strip().lower()
+    if text in TRUE_VALUES:
+        return True
+    if text in FALSE_VALUES:
+        return False
+    raise ConfigError(f"Cannot interpret {value!r} as a boolean")
+
+
+def load_yaml(path: str) -> dict:
+    with open(path, encoding="utf-8") as handle:
+        data = yaml.safe_load(handle) or {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path} does not contain a YAML mapping")
+    return data
+
+
+def find_config_in_dir(workdir: str) -> str | None:
+    """Return the single YAML file in ``workdir`` (old auto-detection behaviour).
+
+    Returns ``None`` if there is no YAML file, raises if there are several,
+    because silently running without a config is never what the user wants.
+    """
+    candidates = sorted(
+        f for f in os.listdir(workdir)
+        if f.endswith((".yml", ".yaml")) and os.path.isfile(os.path.join(workdir, f))
+    )
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        raise ConfigError(
+            f"Multiple YAML files found in {workdir}: {', '.join(candidates)}. "
+            "Please select one with --configfile."
+        )
+    return os.path.join(workdir, candidates[0])
+
+
+def merge_config(defaults: Mapping[str, Any], user: Mapping[str, Any]) -> dict:
+    """Overlay ``user`` on ``defaults``.
+
+    Only ``None`` and ``""`` mean "use the default". ``False`` and ``0`` are
+    real values and override the default (the previous implementation used a
+    truthiness test, so e.g. ``nextseq: False`` could never override ``True``).
+    """
+    merged = dict(defaults)
+    unknown = [k for k in user if k not in defaults]
+    if unknown:
+        warnings.warn(f"Unknown configuration keys (ignored by defaults): {', '.join(sorted(unknown))}")
+    for key, value in user.items():
+        if value in EMPTY:
+            merged.setdefault(key, value)
+            continue
+        merged[key] = value
+    return merged
+
+
+def _as_str(value: Any) -> str:
+    return "" if value in EMPTY else str(value)
+
+
+def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
+    """Validate the merged configuration and convert values to canonical types."""
+    out = dict(cfg)
+
+    for key in STRING_KEYS:
+        out[key] = _as_str(out.get(key))
+
+    for key in BOOL_KEYS:
+        out[key] = to_bool(out.get(key))
+
+    # threads
+    try:
+        threads = out.get("threads")
+        out["threads"] = 1 if threads in EMPTY else int(threads)
+    except (TypeError, ValueError):
+        raise ConfigError(f"threads must be an integer, got {cfg.get('threads')!r}")
+    if out["threads"] < 1:
+        raise ConfigError("threads must be >= 1")
+
+    # adapters
+    if not out["three_prime_adapter"] and not out["five_prime_adapter"]:
+        raise ConfigError("At least one of three_prime_adapter / five_prime_adapter must be provided")
+
+    # umi
+    umi = out.get("umi")
+    try:
+        out["umi"] = 0 if umi in EMPTY else int(umi)
+    except (TypeError, ValueError):
+        raise ConfigError(f"umi must be an integer (positive: 5' UMI, negative: 3' UMI), got {umi!r}")
+
+    # aligner
+    aligner = _as_str(out.get("aligner")).strip().lower() or "bowtie"
+    if aligner not in ALIGNERS:
+        raise ConfigError(f"Unknown aligner {cfg.get('aligner')!r}; use 'bowtie' or 'star'")
+    out["aligner"] = ALIGNERS[aligner]
+
+    # organism / genome
+    organism = _as_str(out.get("organism")).strip().lower() or "hs"
+    if organism not in ORGANISMS:
+        raise ConfigError(f"organism must be one of {ORGANISMS}, got {organism!r}")
+    out["organism"] = organism
+    if bool(out["genome_fasta"]) != bool(out["gtf"]):
+        raise ConfigError("genome_fasta and gtf must be provided together")
+    out["genome_version"] = normalize_genome_version(organism, out.get("genome_version"))
+
+    # PARalyzer
+    conv = _as_str(out.get("CONVERSION")) or "T>C"
+    if conv not in CONVERSIONS:
+        raise ConfigError(f"CONVERSION must be one of {CONVERSIONS}, got {conv!r}")
+    out["CONVERSION"] = conv
+    ext = _as_str(out.get("signal_extension")) or "EXTEND_BY_READ"
+    if ext not in SIGNAL_EXTENSIONS:
+        raise ConfigError(f"signal_extension must be one of {SIGNAL_EXTENSIONS}, got {ext!r}")
+    out["signal_extension"] = ext
+
+    # motif enrichment
+    method = (_as_str(out.get("motif_enrichment_method")) or "meme").lower()
+    if method not in MOTIF_METHODS:
+        raise ConfigError(f"motif_enrichment_method must be one of {MOTIF_METHODS}, got {method!r}")
+    out["motif_enrichment_method"] = method
+
+    try:
+        out["conversion_specificity_cutoff"] = float(
+            0.6 if out.get("conversion_specificity_cutoff") in EMPTY else out["conversion_specificity_cutoff"]
+        )
+    except (TypeError, ValueError):
+        raise ConfigError("conversion_specificity_cutoff must be a number")
+
+    # paths with repository defaults
+    annotation_dir = os.path.join(repo_dir, "annotation", organism)
+    if not out["annot_rank"]:
+        out["annot_rank"] = os.path.join(annotation_dir, "annot_categories.txt")
+    out["resources_dir"] = os.path.abspath(out["resources_dir"] or os.path.join(repo_dir, "resources"))
+    return out
+
+
+def normalize_genome_version(organism: str, version: Any) -> str:
+    """Return a GENCODE release string: '45' for human, 'M35' for mouse."""
+    if version in EMPTY:
+        return DEFAULT_GENOME_VERSION[organism]
+    text = str(version).strip().upper()
+    if organism == "mm":
+        number = text[1:] if text.startswith("M") else text
+        if not number.isdigit():
+            raise ConfigError(f"Invalid mouse GENCODE release {version!r} (expected e.g. 'M35')")
+        if int(number) < 2:
+            raise ConfigError("Mouse GENCODE release must be >= M2")
+        return f"M{int(number)}"
+    if not text.isdigit():
+        raise ConfigError(f"Invalid human GENCODE release {version!r} (expected e.g. '45')")
+    if int(text) < 20:
+        raise ConfigError("Human GENCODE release must be >= 20 (GRCh38)")
+    return str(int(text))
+
+
+# --------------------------------------------------------------------------- samples
+
+def sample_name_from_path(path: str) -> str:
+    """Derive a sample name by stripping the FASTQ extension only.
+
+    ``sampleA.rep1.fq.gz`` -> ``sampleA.rep1`` (the old code cut at the first
+    dot which made ``sampleA.rep1`` and ``sampleA.rep2`` collide).
+    """
+    base = os.path.basename(path)
+    for ext in FASTQ_EXTENSIONS:
+        if base.endswith(ext):
+            return base[: -len(ext)]
+    raise ConfigError(f"{path} does not have a FASTQ extension ({', '.join(FASTQ_EXTENSIONS)})")
+
+
+def _split_inputs(input_files: Any) -> list[str]:
+    if input_files in EMPTY:
+        return []
+    if isinstance(input_files, (list, tuple)):
+        return [str(x).strip() for x in input_files if str(x).strip()]
+    return [x.strip() for x in str(input_files).split(",") if x.strip()]
+
+
+def read_samplesheet(path: str) -> "OrderedDict[str, str]":
+    """Read a TSV/CSV sample sheet with columns ``sample`` and ``fastq``."""
+    import csv
+
+    samples: "OrderedDict[str, str]" = OrderedDict()
+    base = os.path.dirname(os.path.abspath(path))
+    with open(path, newline="", encoding="utf-8") as handle:
+        dialect = "excel-tab" if path.endswith((".tsv", ".txt")) else "excel"
+        reader = csv.DictReader((line for line in handle if not line.startswith("#")), dialect=dialect)
+        if not reader.fieldnames or not {"sample", "fastq"} <= set(reader.fieldnames):
+            raise ConfigError(f"Sample sheet {path} must have 'sample' and 'fastq' columns")
+        for row in reader:
+            name, fastq = row["sample"].strip(), row["fastq"].strip()
+            if not os.path.isabs(fastq):
+                fastq = os.path.join(base, fastq)
+            if name in samples:
+                raise ConfigError(f"Duplicate sample name {name!r} in {path}")
+            samples[name] = fastq
+    return samples
+
+
+def discover_samples(cfg: Mapping[str, Any], workdir: str, test_fastq: str | None = None) -> "OrderedDict[str, str]":
+    """Resolve the sample -> FASTQ mapping.
+
+    Priority: ``samplesheet`` > ``input_files`` > FASTQ files in ``workdir`` >
+    bundled test data (with a warning).
+    """
+    if cfg.get("samplesheet"):
+        samples = read_samplesheet(cfg["samplesheet"])
+    else:
+        paths = _split_inputs(cfg.get("input_files"))
+        if not paths:
+            paths = sorted(
+                os.path.join(workdir, f) for f in os.listdir(workdir)
+                if f.endswith(FASTQ_EXTENSIONS) and os.path.isfile(os.path.join(workdir, f))
+            )
+        if not paths and test_fastq:
+            warnings.warn(f"No input files given or found in {workdir}; running on test data {test_fastq}")
+            paths = [test_fastq]
+        samples = OrderedDict()
+        for path in paths:
+            path = path if os.path.isabs(path) else os.path.join(workdir, path)
+            name = sample_name_from_path(path)
+            if name in samples:
+                raise ConfigError(f"Two input files map to the same sample name {name!r}: {samples[name]} and {path}")
+            samples[name] = os.path.abspath(path)
+
+    if not samples:
+        raise ConfigError("No input FASTQ files found")
+    for name, path in samples.items():
+        if not name or any(c in name for c in "/ \t{}"):
+            raise ConfigError(f"Invalid sample name {name!r}")
+        if not os.path.exists(path):
+            raise ConfigError(f"Input file for sample {name!r} does not exist: {path}")
+    return samples
+
+
+# --------------------------------------------------------------------------- small helpers
+
+def umi_trim_command(umi: int) -> str:
+    """fastx_trimmer pipe fragment that removes a 5' (umi>0) or 3' (umi<0) UMI."""
+    umi = int(umi)
+    if umi == 0:
+        return ""
+    if umi > 0:
+        return f"| fastx_trimmer -f {umi + 1}"
+    return f"| fastx_trimmer -t {abs(umi)}"
+
+
+def nextseq_flag(nextseq: bool) -> str:
+    return "--nextseq-trim=15" if nextseq else ""
+
+
+def adapter_flags(three_prime: str, five_prime: str) -> str:
+    flags = []
+    if three_prime:
+        flags.append(f"-a {three_prime}")
+    if five_prime:
+        flags.append(f"-g {five_prime}")
+    return " ".join(flags)

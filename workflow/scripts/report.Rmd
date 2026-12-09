@@ -1,5 +1,5 @@
 ---
-title: "PAR-PIPE2 report"
+title: "CLIPs4U report"
 author: "Marcin Sajek"
 date: "`r Sys.Date()`"
 output: html_document
@@ -20,10 +20,7 @@ library(plyranges)
 library(tidyverse)
 library(magrittr)
 library(DT)
-if (!requireNamespace("fastqcr", quietly = TRUE)) {
-  devtools::install_github("kassambara/fastqcr@e7b2fe7a616e6c10592240db0aff3551fb021786")
-}
-library(fastqcr)
+library(fastqcr)  # provided by the conda environment (r-fastqcr); no install at run time
 library(metagene2)
 library(universalmotif)
 library(RCAS)

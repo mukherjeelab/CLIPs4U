@@ -1,17 +1,22 @@
 rule fastqc:
+    # One FastQC job per sample (previously every job received *all* input
+    # files, i.e. N samples -> N^2 FastQC runs).
     input:
-        input_filenames
+        lambda wc: SAMPLES[wc.sample],
     output:
-        html=f"{cwd}/qc/fastqc/{{sample}}_fastqc.html",
-        zip=f"{cwd}/qc/fastqc/{{sample}}_fastqc.zip"
-    log:
-        f"{cwd}/logs/fastqc/{{sample}}.log"
+        html="qc/fastqc/{sample}_fastqc.html",
+        zip="qc/fastqc/{sample}_fastqc.zip",
     params:
-        t=num_cores
+        outdir="qc/fastqc/{sample}_tmp",
+    threads: min(2, THREADS)
+    log:
+        "logs/fastqc/{sample}.log",
     shell:
         """
-        # Create output directory if it doesn't exist
-        mkdir -p qc/fastqc
-        echo "Running FastQC on {input}" > {log}
-        fastqc --quiet -t {params.t} {input} --outdir qc/fastqc >> {log} 2>&1
+        rm -rf {params.outdir} && mkdir -p {params.outdir}
+        fastqc --quiet -t {threads} --outdir {params.outdir} {input} > {log} 2>&1
+        # FastQC names its output after the input file; rename to the sample name
+        mv {params.outdir}/*_fastqc.html {output.html}
+        mv {params.outdir}/*_fastqc.zip {output.zip}
+        rm -rf {params.outdir}
         """

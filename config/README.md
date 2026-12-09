@@ -1,9 +1,16 @@
 Most of the parameters for CLIPs4U run have to be set up in your custom [YAML](https://en.wikipedia.org/wiki/YAML) file (for example `config.yaml`). 
 You can edit `config.yaml`, which is an empty config file in any text editor and set all parameters.
 
-**NOTE:** only 3'adapter and 5'adapter sequences are absolutely required.
+**NOTE:** at least one adapter sequence (3' or 5') is required. All other parameters have defaults.
 
-**NOTE:** when you do not provide path to your input file(s) CLIPs4U will run with test dataset (ZFP36.fq.gz) and your config file.
+**NOTE:** the configuration is validated when the workflow starts; misspelled keys produce a warning and invalid values (e.g. an unknown aligner or conversion) stop the run with a clear message.
+
+New keys on the `dev` branch:
+* `samplesheet` - TSV/CSV file with columns `sample` and `fastq`; alternative to `input_files`
+* `resources_dir` - where downloaded genomes/annotations and aligner indexes are stored and reused (default `CLIPs4U/resources`)
+* `conversion_specificity_cutoff` - threshold used for the `*_filtered` cluster files and bigWigs (default `0.6`)
+
+**NOTE:** when you do not provide path to your input file(s), CLIPs4U uses all FASTQ files (`.fq`, `.fq.gz`, `.fastq`, `.fastq.gz`) in the working directory; if there are none, it runs with the test dataset (ZFP36.fq.gz) and prints a warning. Sample names are the file names without the FASTQ extension.
 
 The configuration file contains seven main sections:
 * exec and input paths and hardware settings
@@ -27,9 +34,9 @@ Section from default config is shown below.
 ```
 
 Genome file and genomic annotations contains five fields. The first one specify organism. Right now you can choose human or mouse (`"hs"` or `"mm"`). If you want to run your analysis with data from other organism(s) open an issue and|or write an e-mail to marcin.sajek@gmail.com and we will prepare the data and|or modify scripts.
-`genome_fasta` and `gtf` fields contain paths to genome sequence and gtf files. When empty (`""`) both genome and its annotation will be downloaded from gencode. Gencode version of genome and gtf is specified in the `genome_version` field. The default version for human genome is 45, and for mouse - 35. 
+`genome_fasta` and `gtf` fields contain paths to genome sequence and gtf files. When empty (`""`) both genome and its annotation will be downloaded from gencode. Gencode version of genome and gtf is specified in the `genome_version` field. The default version for human genome is 45 (GRCh38), and for mouse M35 (GRCm39; `35` is accepted as well). Mouse releases M2-M25 use GRCm38.
 
-**NOTE:** Gencode versions for both organism must be greater than 4
+**NOTE:** human GENCODE releases must be >= 20 (GRCh38)
 
 `annot_rank` field contains path to annotation ranking file. If empty, default annot rank file will be used. This file contain categories from `gene_type` field of gtf file, and if the peak is mapping to region with multiple annotations, lowest rank is chosen. The most abundant RNA types have highest ranks.
 

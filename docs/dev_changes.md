@@ -1,0 +1,117 @@
+# Changes on the `dev` branch
+
+This document lists what was changed relative to `main` (commit `57d8140`), why, and how
+each change is tested. Test files are in `tests/`; see [testing.md](testing.md).
+
+## 1. Correctness bugs fixed
+
+| # | Problem on `main` | Fix | Test |
+|---|---|---|---|
+| 1 | **Mouse runs downloaded the human genome.** File names and the `Gencode_human` URL were hard-coded. | `clips4u.genome.gencode_release_info()` builds URLs per organism/release (GRCm38 for M2–M25, GRCm39 from M26; `primary_assembly.basic` GTF from human v42 / mouse M31, checked against the GENCODE FTP). | `test_genome.py`, `test_workflow_dryrun.py::test_mouse_gencode_download` |
+| 2 | **Off-by-one in conversion statistics and BED files.** PARalyzer writes 1-based inclusive coordinates (verified: `ClusterSequence` equals genome `[start-1, end)` 0-based). `add_conv_stats.py` treated them as 0-based, so every window was shifted one base upstream (counted one base outside the cluster, missed the last one). The BED files used the PARalyzer start as a BED (0-based) start. | `paralyzer_interval()` converts to 0-based half-open; R script writes `start - 1` to BED. | `test_conv_stats.py::test_paralyzer_*`, integration tests check `ClusterSequence` against the genome |
+| 3 | `signal_extension: ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL` produced the ini line `=2` instead of `ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL=2`. | ini generation moved to Python (`clips4u.paralyzer.render_ini`). | `test_paralyzer_ini.py` |
+| 4 | Config merge used truthiness: `False` / `0` in the user config could never override a default. | `merge_config()` only treats `None`/`""` as "use default". | `test_config.py::test_merge_keeps_false_and_zero` |
+| 5 | `config["cutadapt_params2"]`, `config["rem_rep"]` read the *raw* user config → `KeyError` if the key was missing. | All rules read the merged and validated config `P`. | dry-run tests use minimal configs |
+| 6 | STAR output prefix `ali/<sample>` → `ali/<sample>Log.final.out`, but the report reads `ali/<sample>.Log.final.out`, so the mapping statistics were broken with STAR. | Prefix `ali/<sample>.` | `test_star_rem_rep_second_trim`, `test_star_end_to_end` |
+| 7 | `move_trimmed_files` `mv`-ed the round-1 output away → every invocation re-ran trimming and everything downstream. | Removed; the next step takes the round-1 or round-2 file via an input function, intermediates are `temp()`. | `test_integration.py::test_rerun_is_noop` |
+| 8 | Sample name = file name up to the first dot (`s1.rep1.fq.gz` and `s1.rep2.fq.gz` → both `s1`). Directory scan used *every* non-YAML file as input. | Only the FASTQ extension is stripped; duplicates are an error; directory scan only picks FASTQ files. | `test_config.py` sample tests |
+| 9 | Rules mixed absolute `{cwd}` paths with hard-coded relative paths and `$(pwd)` (outputs written outside the declared outputs, e.g. PARalyzer files). | All paths relative to the Snakemake working directory (`--directory`). | dry-run + integration tests |
+| 10 | Random background for the enrichment plots used the hg38 / mm10 BSgenome packages (wrong for the default mouse assembly GRCm39 and for custom genomes). | Background drawn from the standard chromosomes of the genome actually used (from its `.fai`); BSgenome dependency removed. | manual R run (see §6) |
+| 11 | Non-conversion column hard-coded as `NonT2CConversionCount` in the R script → G>A (6SG) runs would fail in annotation. | Column detected; original name kept in outputs. | `test_cli_ga_column_name` (Python side); R side manual |
+| 12 | Error handling: failures of genome download/indexing were only printed and the run continued; exit-status checks in rules were dead code (`status=$?` after other commands). | Everything is a Snakemake rule (bash strict mode); download retries and raises. | `test_download.py::test_download_md5_mismatch` |
+
+## 2. Workflow structure
+
+* **Nothing runs while the DAG is built.** Genome/GTF download, `faidx`, 2bit, `main_annotation.rds`,
+  bowtie/STAR indexes and the repeat index extraction are now regular rules
+  (`rules/genomes_indexes.smk`). Before, a dry run (`-n`) downloaded the genome and built indexes, and
+  the Snakefile extracted `rep_idx.tar.gz` into the repository and **deleted the tarball**.
+  Test: `test_dry_run_has_no_side_effects`.
+* **References are stored in `resources_dir`** (new key, default `<CLIPs4U>/resources`, git-ignored) under
+  `<assembly>_gencode_<release>/` or `custom_<name>/` and are reused across projects
+  (`test_resources_are_reused_by_other_projects`). User-supplied indexes are used as-is.
+* **Samples run independently.** Every per-sample rule used to list `expand(... all samples)` as input,
+  making every step wait for all samples. (`test_samples_are_processed_independently`)
+* **One FastQC job per sample** (before: every job got all files → N² FastQC runs).
+* **`threads:` directives** instead of passing the core count in `params` (Snakemake could not schedule,
+  jobs oversubscribed the CPU). `cutadapt -j 0` (all cores) replaced by `--cores {threads}`.
+* **Temporary files**: trimmed reads, SAM files and the PARalyzer SAM are `temp()`.
+* `metadata.json` and `helper_functions.py` / `genomic_files_and_indexes.py` removed; paths are computed
+  from the config (`workflow/lib/clips4u/genome.py`).
+* `final_config.json` now contains the resolved config, the sample → FASTQ mapping and all reference paths;
+  it is written in `onstart` (so not on dry runs).
+* `--effectiveGenomeSize` removed from `bamCoverage` (only used for RPGC normalisation, not CPM, and it
+  blocked custom genomes).
+* Snakemake >= 8 required (`min_version`); tested with Snakemake 9.27.
+
+## 3. Code organisation
+
+```
+workflow/
+  Snakefile                    # thin: loads config, samples, paths, includes rules
+  lib/clips4u/                 # importable, unit-tested helpers
+    config.py                  #   merge / validate / samples / shell fragments
+    genome.py                  #   GENCODE URLs, resource paths, CLI param merge
+    paralyzer.py               #   PARalyzer ini rendering
+  rules/*.smk
+  scripts/
+    add_conv_stats.py          # rewritten on pysam (see below)
+    download_reference.py      # new: streaming download + MD5 + gunzip
+    write_paralyzer_ini.py     # new: Snakemake script wrapper
+    prepareAnnotFilesFromGtf.R # now: <gtf> <output.rds>
+    annot_groups_and_clusters.R, report.Rmd, generate_report.R
+tests/
+```
+
+### `add_conv_stats.py`
+Rewritten without `pysamstats` (unmaintained). Same counting rules as before (ignores unmapped,
+secondary, QC-fail and duplicate reads; no base-quality filter; Ns count as mismatches; deletions
+counted separately). For the same genomic window the counts are identical to the original implementation on random data
+(`test_matches_legacy_pysamstats_implementation`); the only intended difference is the window itself (§1.2). In addition:
+
+* BAM/FASTA opened once per worker (before: once per line), process pool instead of threads;
+* no hidden 8000× depth cap (pysamstats `max_depth` default) – deep PAR-CLIP clusters were truncated;
+* columns addressed by name; explicit output paths.
+
+## 4. Configuration
+
+* Validation with clear messages for: aligner, organism, conversion, signal extension, motif method,
+  threads, UMI, GENCODE release, genome/GTF given together, at least one adapter
+  (before: both adapters were required although the trimming rule supports either one).
+* Unknown keys produce a warning (typos).
+* New keys: `samplesheet` (TSV/CSV with `sample`, `fastq`), `resources_dir`, `conversion_specificity_cutoff`
+  (was hard-coded 0.6).
+* `aligner` accepts `bowtie`/`star` (old aliases `S`, `s`, `STAR` still work).
+* Mouse `genome_version` accepts `M35` or `35`; default for mouse is now M35 (README already said so;
+  code used human v45 for both).
+* Default `cutadapt_params1` no longer contains the adapters of the ZFP36 test library.
+
+## 5. Environment, container, repository hygiene
+
+* `env.yml` rewritten: lower-bounded versions on conda-forge/bioconda (Python 3.11, Snakemake ≥ 8, …)
+  instead of a 600-line, build-pinned Python 3.9 / Snakemake 7 export that no longer resolves. The old
+  `env.yml` and `env_ubuntu22_04.yml` were removed (available in git history).
+* `report.Rmd` no longer installs `fastqcr` from GitHub at run time (now `r-fastqcr` from conda).
+* `Dockerfile`: builds from the local checkout (before: cloned GitHub `main`, so the image did not match
+  the code), uses Miniforge (Mambaforge is deprecated); `.dockerignore` added.
+* `.gitignore` added; `.idea/` and `__pycache__/` removed from the repository.
+* README / config README updated (Snakemake 8 command line, `--cores`, resources, sample sheet, testing).
+
+## 6. Verification performed
+
+* `pytest`: 113 unit and dry-run tests pass.
+* `pytest -m integration`: 7 end-to-end tests pass (bowtie, STAR, repeat removal) with cutadapt 5.2,
+  bowtie 1.3, STAR 2.7, samtools, PARalyzer 1.5, FastQC.
+* Full workflow including the R annotation, bigWigs, MEME and the HTML report on the synthetic project:
+  see the section *Full run* below.
+
+## 7. Known limitations / next steps
+
+* R steps have no automated tests yet; `annot_groups_and_clusters.R` still relies on column positions.
+* Per-rule conda environments / containers (`conda:` directives) not yet introduced – one environment
+  for the whole workflow.
+* No CI yet (GitHub Actions planned).
+* The ZFP36 test FASTQ is a git-lfs object; a small synthetic test dataset is now generated by
+  `tests/make_synthetic_project.py`.
+* Scientific extensions discussed in the review (conversion-aware alignment, replicate handling,
+  background models, alternative peak callers) are not part of this branch yet.

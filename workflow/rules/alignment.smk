@@ -1,66 +1,51 @@
-if params["aligner"] in ['S', 's', 'star', 'Star', 'STAR']:
-     rule genome_alignment_star:
-         group: lambda wildcards: wildcards.sample
-         input:
-             expand(f"{cwd}/reads/{{sample}}_rm_rep.fa", sample=sample_names.keys()),
-             rm_rep_read=lambda wildcards: f"{cwd}/reads/{wildcards.sample}_rm_rep.fa"
-         output:
-             aligned_sam= f"{cwd}/ali/{{sample}}.aligned.mapped.sorted.sam"
-             #add all other star output files here (not to rule all)
-         params:
-             star_prefix=f"{cwd}/ali/{{sample}}",
-             index_path=get_index_path('star'),
-             params=params["star_map_params"],
-             t=num_cores
-         log:
-             out_log = f"{cwd}/logs/star_ali/{{sample}}.log",
-             err_log = f"{cwd}/logs/star_ali/{{sample}}.err"
-         shell:
-             """
-             threads="{params.t}"
-             prefix="{params.star_prefix}"
-             bam="{params.star_prefix}Aligned.out.bam"
-             sam="{params.star_prefix}.aligned.sam"
-             star_params="{params.params}"
+if P["aligner"] == "star":
 
-             STAR $star_params --runThreadN $threads --genomeDir {params.index_path} --outFileNamePrefix $prefix --readFilesIn {input.rm_rep_read} >> {log.out_log} 2>> {log.err_log}
+    rule genome_alignment_star:
+        input:
+            reads=reads_for_alignment,
+            index=star_index_input,
+        output:
+            sam=temp("ali/{sample}.aligned.mapped.sorted.sam"),
+            bam=temp("ali/{sample}.Aligned.out.bam"),
+        params:
+            # trailing dot: STAR writes ali/<sample>.Log.final.out, which is
+            # the file the final report reads (previously ali/<sample>Log...)
+            prefix="ali/{sample}.",
+            index=REF["star_index"],
+            extra=P["star_map_params"],
+        threads: THREADS
+        resources:
+            mem_mb=40000,
+        log:
+            out_log="logs/star_ali/{sample}.log",
+            err_log="logs/star_ali/{sample}.err",
+        shell:
+            """
+            STAR {params.extra} --runThreadN {threads} --genomeDir {params.index} \
+                --outFileNamePrefix {params.prefix} --readFilesIn {input.reads} > {log.out_log} 2> {log.err_log}
+            samtools view -F 4 -h {output.bam} 2>> {log.err_log} \
+                | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.err_log}
+            """
 
-             samtools view -F 4 -h -o $sam $bam >> {log.out_log} 2>> {log.err_log}
-             samtools sort -o {output.aligned_sam} $sam >> {log.out_log} 2>> {log.err_log}
-
-             status=$?
-             if [ $status -ne 0 ]; then
-                 echo "Mapping reads with STAR failed with status $status" >> {log.out_log}
-                 cat {log.err_log} >> {log.out_log}
-                 exit $status
-             fi
-             """
 else:
-     rule genome_alignment_bowtie:
-         group: lambda wildcards: wildcards.sample
-         input:
-             expand(f"{cwd}/reads/{{sample}}_rm_rep.fa", sample=sample_names.keys()),
-             rm_rep_read=lambda wildcards: f"{cwd}/reads/{wildcards.sample}_rm_rep.fa"
-         output:
-             aligned_sam= f"{cwd}/ali/{{sample}}.aligned.mapped.sorted.sam"
-         params:
-             index_path=get_index_path('bowtie'),
-             params=params["bowtie_map_params"],
-             t=num_cores
-         log:
-             out_log = f"{cwd}/logs/bowtie_ali/{{sample}}.log",
-             err_log = f"{cwd}/logs/bowtie_ali/{{sample}}.err"
-         shell:
-             """
-             threads="{params.t}"
-             bowtie_params="{params.params}"
 
-             bowtie {params.index_path}/bwt $bowtie_params -p $threads -f {input.rm_rep_read} 2>> {log.err_log} | samtools view -hS -F 4 - | samtools sort -O SAM - -o {output.aligned_sam} >> {log.out_log} 2>> {log.err_log}
-
-             status=$?
-             if [ $status -ne 0 ]; then
-                 echo "Mapping reads with bowtie failed with status $status" >> {log.out_log}
-                 cat {log.err_log} >> {log.out_log}
-                 exit $status
-             fi
-             """
+    rule genome_alignment_bowtie:
+        input:
+            reads=reads_for_alignment,
+            index=bowtie_index_input,
+        output:
+            sam=temp("ali/{sample}.aligned.mapped.sorted.sam"),
+        params:
+            index=os.path.join(REF["bowtie_index"], "bwt"),
+            extra=P["bowtie_map_params"],
+        threads: THREADS
+        log:
+            # stderr holds the alignment summary parsed by the final report
+            out_log="logs/bowtie_ali/{sample}.log",
+            err_log="logs/bowtie_ali/{sample}.err",
+        shell:
+            """
+            bowtie {params.extra} -p {threads} -x {params.index} -f {input.reads} 2> {log.err_log} \
+                | samtools view -h -F 4 - 2> {log.out_log} \
+                | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
+            """

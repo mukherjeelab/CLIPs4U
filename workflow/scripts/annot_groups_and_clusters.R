@@ -29,6 +29,25 @@ clust_file <- fread(args[7]) %>%
   dplyr::rename(c('chromosome' = 'Chromosome', 'strand' = 'Strand', 
                   'start' = 'ClusterStart', 'end' = 'ClusterEnd')) 
 organism = args[8]
+genome_fai <- args[9]                      # genome .fai, used for random background regions
+cs_cutoff <- as.numeric(args[10])          # conversion specificity cutoff for filtered clusters
+if (is.na(cs_cutoff)) cs_cutoff <- 0.6
+
+# The conversion stats step names the non-conversion mismatch column after the
+# conversion (NonT2CConversionCount / NonG2AConversionCount). Internally the
+# T>C name is used; the original name is restored when writing files.
+nonconv_col <- grep("^Non(T2C|G2A)ConversionCount$", colnames(clust_file), value = TRUE)
+if (length(nonconv_col) != 1) nonconv_col <- "NonT2CConversionCount"
+if (nonconv_col != "NonT2CConversionCount") {
+  setnames(clust_file, nonconv_col, "NonT2CConversionCount")
+}
+write_out <- function(df, path, ...) {
+  df <- as.data.table(df)
+  if (nonconv_col != "NonT2CConversionCount" && "NonT2CConversionCount" %in% colnames(df)) {
+    setnames(df, "NonT2CConversionCount", nonconv_col)
+  }
+  fwrite(df, path, ...)
+}
 
 cat("Annotating groups \n")
 
@@ -102,10 +121,10 @@ if (nrow(groups_file) > 0) {
     dplyr::select((ncol(.)-3):ncol(.),1:(ncol(.)-4)) %>%
     dplyr::select(c(1:7,(ncol(.)-4):ncol(.),8:(ncol(.)-5))) %>%
     arrange(desc(ReadCount))
-  fwrite(groups_final_df_full, gsub('.tsv', '_annotated.tsv', args[6]), sep = '\t')
+  write_out(groups_final_df_full, gsub('.tsv', '_annotated.tsv', args[6]), sep = '\t')
   groups_final_df_full %>%
     dplyr::select(-c('A_match':'T_del')) %>%
-    fwrite(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[6])), sep = '\t')
+    write_out(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[6])), sep = '\t')
   
 } else {
   cat("No groups to annotate \n")
@@ -116,10 +135,10 @@ if (nrow(groups_file) > 0) {
                    "C_match","C_A","C_G","C_T","C_del","G_match",
                    "G_A","G_C","G_T","G_del","T_match","T_A",
                    "T_C","T_G","T_del"))
-  fwrite(groups_final_df_full, gsub('.tsv', '_annotated.tsv', args[6]), sep = '\t')
+  write_out(groups_final_df_full, gsub('.tsv', '_annotated.tsv', args[6]), sep = '\t')
   groups_final_df_full %>%
     dplyr::select(-c('A_match':'T_del')) %>%
-    fwrite(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[6])), sep = '\t')
+    write_out(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[6])), sep = '\t')
 }
     
 cat("Annotating clusters \n")
@@ -196,35 +215,39 @@ if (nrow(clust_file) > 0) {
     dplyr::select((ncol(.)-3):ncol(.),1:(ncol(.)-4)) %>%
     dplyr::select(c(1:11,(ncol(.)-1):ncol(.),12:(ncol(.)-2))) %>%
     arrange(desc(conversion_specificity), desc(ConversionLocationCount), desc(ConversionEventCount)) 
-  fwrite(clust_final_df_full, gsub('.tsv', '_annotated.tsv', args[7]), sep = '\t')
+  write_out(clust_final_df_full, gsub('.tsv', '_annotated.tsv', args[7]), sep = '\t')
   clust_final_df_full %>%
     dplyr::select(-c("ConversionEventCount":"NonT2CConversionCount")) %>%
-    fwrite(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[7])), sep = '\t')
+    write_out(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[7])), sep = '\t')
+  # BED is 0-based half-open, PARalyzer coordinates are 1-based inclusive
   clust_final_df_full %>%
-    filter(conversion_specificity > .6) %>%
+    filter(conversion_specificity > cs_cutoff) %>%
+    mutate(start = start - 1) %>%
     dplyr::select(c(1:3,6,17,4)) %>%
-    fwrite(gsub('_conv_stats.tsv', '_filtered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
+    write_out(gsub('_conv_stats.tsv', '_filtered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
            sep = '\t', col.names = FALSE)
   clust_final_df_full %>%
+    mutate(start = start - 1) %>%
     dplyr::select(c(1:3,6,4,17)) %>%
-    mutate(score = ifelse(conversion_specificity > .6, 60, 0)) %>%
+    mutate(score = ifelse(conversion_specificity > cs_cutoff, 60, 0)) %>%
     dplyr::select(c(1:4,7,5)) %>%
-    fwrite(gsub('_conv_stats.tsv', '_unfiltered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
+    write_out(gsub('_conv_stats.tsv', '_unfiltered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
            sep = '\t', col.names = FALSE)
   
   #creating and annotating 10 random peaks sets to calculate binding sites enrichment
   seeds <- c(72, 547, 330, 406, 379, 943, 461, 517, 241, 456)
-  if (organism == "hs") {
-    genome_ver = "hg38"
-    standard_chroms <- standardChromosomes(BSgenome.Hsapiens.UCSC.hg38::BSgenome.Hsapiens.UCSC.hg38)
-  } else {
-    genome_ver = "mm10"
-    standard_chroms <- standardChromosomes(BSgenome.Mmusculus.UCSC.mm10::BSgenome.Mmusculus.UCSC.mm10)
-  }
-  merged_annot_stand <- keepSeqlevels(merged_annot, standard_chroms, pruning.mode = "coarse")
-  txdb_stand <- lapply(txdbFeatures, function(x) keepSeqlevels(x, standard_chroms, pruning.mode = "coarse"))
+  # Random background regions are drawn from the standard chromosomes of the
+  # genome actually used for mapping (read from its .fai). Previously the
+  # hg38 / mm10 BSgenome packages were used, which did not match the default
+  # mouse assembly (GRCm39) or user supplied genomes.
+  fai <- fread(genome_fai, header = FALSE, select = 1:2, col.names = c("chr", "len"))
+  fai <- fai[grepl("^(chr)?([0-9]+|X|Y|M|MT)$", fai$chr)]
+  standard_chroms <- fai$chr
+  genome_ver <- data.frame(chr = fai$chr, start = 1, end = fai$len)
+  merged_annot_stand <- keepSeqlevels(merged_annot, intersect(seqlevels(merged_annot), standard_chroms), pruning.mode = "coarse")
+  txdb_stand <- lapply(txdbFeatures, function(x) keepSeqlevels(x, intersect(seqlevels(x), standard_chroms), pruning.mode = "coarse"))
   clust_file_gr2 <- makeGRangesFromDataFrame(clust_file, keep.extra.columns = TRUE) %>%
-    keepSeqlevels(., standardChromosomes(.), pruning.mode = "coarse")
+    keepSeqlevels(., intersect(seqlevels(.), standard_chroms), pruning.mode = "coarse")
   cats <- plyr::count(clust_final_df_full$gene_type) %>%
     filter(freq/sum(freq) > .01)
   cats_mrna <- plyr::count(clust_final_df_full$mRNA_region) %>%
@@ -300,24 +323,24 @@ if (nrow(clust_file) > 0) {
     mutate(log2FC = log2(freq / counts))
   
   # Save the _rand files
-  fwrite(cats_l, gsub('_clusters_conv_stats.tsv', '_rand_all.tsv', args[7]), sep = '\t')
-  fwrite(cats_mrna_l, gsub('_clusters_conv_stats.tsv', '_rand_mrna.tsv', args[7]), sep = '\t')
+  write_out(cats_l, gsub('_clusters_conv_stats.tsv', '_rand_all.tsv', args[7]), sep = '\t')
+  write_out(cats_mrna_l, gsub('_clusters_conv_stats.tsv', '_rand_mrna.tsv', args[7]), sep = '\t')
 } else {
   cat("No clusters to annotate \n")
   clust_final_df_full <- data.frame(matrix(nrow = 0, ncol = 17)) %>%
     set_colnames(c("chromosome","start","end","strand","ClusterCoords","ClusterID","ClusterSequence","ReadCount",
                    "gene_id","gene_type","gene_name","mRNA_region","repeat_type","ConversionEventCount",
                    "ConversionLocationCount","NonT2CConversionCount","conversion_specificity"))
-  fwrite(clust_final_df_full, gsub('.tsv', '_annotated.tsv', args[7]), sep = '\t')
+  write_out(clust_final_df_full, gsub('.tsv', '_annotated.tsv', args[7]), sep = '\t')
   clust_final_df_full %>%
     dplyr::select(-c("ConversionEventCount":"NonT2CConversionCount")) %>%
-    fwrite(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[7])), sep = '\t')
+    write_out(gsub('_conv_stats.tsv', '_annotated.tsv', gsub('stats/', 'annot/', args[7])), sep = '\t')
   clust_final_df_full %>%
     dplyr::select(c(1:3,6,17,4)) %>%
-    fwrite(gsub('_conv_stats.tsv', '_filtered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
+    write_out(gsub('_conv_stats.tsv', '_filtered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
            sep = '\t', col.names = FALSE)
   clust_final_df_full %>%
     dplyr::select(c(1:3,6,17,4)) %>%
-    fwrite(gsub('_conv_stats.tsv', '_unfiltered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
+    write_out(gsub('_conv_stats.tsv', '_unfiltered.bed', gsub('stats/', 'genome_viewer_files/', args[7])), 
            sep = '\t', col.names = FALSE)
 }

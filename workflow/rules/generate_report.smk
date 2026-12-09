@@ -1,19 +1,21 @@
 rule generate_report:
     input:
-        expand(f"{cwd}/motif_enrichment/{{sample}}_report.txt", sample=sample_names.keys())
+        expand("annot/{sample}_clusters_annotated.tsv", sample=SAMPLES),
+        expand("motif_enrichment/{sample}_report.txt", sample=SAMPLES),
+        expand("genome_viewer_files/{sample}_report.txt", sample=SAMPLES),
+        expand("qc/fastqc/{sample}_fastqc.zip", sample=SAMPLES),
+        main_annot=REF["main_annot"],
+        script=os.path.join(workflow.basedir, "scripts", "generate_report.R"),
+        rmd=os.path.join(workflow.basedir, "scripts", "report.Rmd"),
     output:
-        "final_report.html"
+        "final_report.html",
     params:
-        script=os.path.join(parpipe2_dir, "workflow", "scripts", "generate_report.R"),
-        main_annot=main_annot_path(),
-        conv=params["CONVERSION"],
-        method=params["motif_enrichment_method"],
-        rmd_file=os.path.join(parpipe2_dir, "workflow", "scripts", "report.Rmd")
+        conv=P["CONVERSION"],
+        method=P["motif_enrichment_method"],
+    log:
+        "logs/report/final_report.log",
     shell:
         """
-        Rscript {params.script} $(pwd) {params.main_annot} "{params.conv}" {params.method} {params.rmd_file}
-        rm gene_types.html
-        rm datatable_summary.html
-        rm summary_stats.html
+        Rscript {input.script} "$(pwd)" {input.main_annot} "{params.conv}" {params.method} {input.rmd} > {log} 2>&1
+        rm -f gene_types.html datatable_summary.html summary_stats.html
         """
-

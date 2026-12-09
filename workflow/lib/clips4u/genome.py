@@ -1,0 +1,129 @@
+"""Reference genome / annotation / index locations.
+
+All paths are computed from the configuration at parse time, so the workflow
+no longer needs to download anything (or read ``metadata.json``) while the
+DAG is being built. The actual work is done by the rules in
+``rules/genomes_indexes.smk``.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Mapping
+
+GENCODE_BASE = "https://ftp.ebi.ac.uk/pub/databases/gencode"
+
+
+def gencode_release_info(organism: str, version: str) -> dict:
+    """URLs and file names for a GENCODE release.
+
+    ``version`` is a normalised release string ('45' for human, 'M35' for mouse).
+    Fixes the previous behaviour where mouse runs silently downloaded the
+    human genome (the human URL and file names were hard-coded).
+    """
+    if organism == "hs":
+        number = int(version)
+        species_dir = "Gencode_human"
+        assembly = "GRCh38"
+        gtf_prefix = f"gencode.v{number}"
+        has_basic_primary = number >= 42
+    elif organism == "mm":
+        number = int(version.lstrip("M"))
+        species_dir = "Gencode_mouse"
+        assembly = "GRCm39" if number >= 26 else "GRCm38"
+        gtf_prefix = f"gencode.vM{number}"
+        has_basic_primary = number >= 31
+    else:
+        raise ValueError(f"No GENCODE release for organism {organism!r}")
+
+    genome_file = f"{assembly}.primary_assembly.genome.fa.gz"
+    if has_basic_primary:
+        gtf_file = f"{gtf_prefix}.primary_assembly.basic.annotation.gtf.gz"
+    else:
+        gtf_file = f"{gtf_prefix}.primary_assembly.annotation.gtf.gz"
+    release_url = f"{GENCODE_BASE}/{species_dir}/release_{version}"
+    return {
+        "assembly": assembly,
+        "release": version,
+        "genome_file": genome_file,
+        "gtf_file": gtf_file,
+        "genome_url": f"{release_url}/{genome_file}",
+        "gtf_url": f"{release_url}/{gtf_file}",
+        "md5_url": f"{release_url}/MD5SUMS",
+    }
+
+
+def merge_cli_params(base: str, override: str) -> str:
+    """Merge two ``--key value [value ...]`` command-line strings.
+
+    Options present in ``override`` replace the same options in ``base``
+    (STAR refuses duplicated options). Commas are treated as whitespace for
+    backwards compatibility with the old config format.
+    """
+
+    def parse(text: str) -> "dict[str, list[str]]":
+        tokens = (text or "").replace(",", " ").split()
+        parsed: dict[str, list[str]] = {}
+        key = None
+        for token in tokens:
+            if token.startswith("--"):
+                key = token
+                parsed[key] = []
+            elif key is None:
+                raise ValueError(f"Value {token!r} without a preceding --option in {text!r}")
+            else:
+                parsed[key].append(token)
+        return parsed
+
+    merged = parse(base)
+    merged.update(parse(override))
+    return " ".join(" ".join([k] + v) for k, v in merged.items())
+
+
+def genome_id(cfg: Mapping[str, Any]) -> str:
+    """Identifier of the reference used as the resources sub-directory name."""
+    if cfg["genome_fasta"]:
+        stem = os.path.basename(cfg["genome_fasta"])
+        for ext in (".gz", ".fasta", ".fa", ".fna"):
+            if stem.endswith(ext):
+                stem = stem[: -len(ext)]
+        return f"custom_{stem}"
+    info = gencode_release_info(cfg["organism"], cfg["genome_version"])
+    return f"{info['assembly']}_gencode_{info['release']}"
+
+
+def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
+    """All reference/derived file paths used by the workflow."""
+    gdir = os.path.join(cfg["resources_dir"], genome_id(cfg))
+    organism = cfg["organism"]
+    annotation_dir = os.path.join(repo_dir, "annotation", organism)
+    paths = {
+        "genome_dir": gdir,
+        "genome": os.path.join(gdir, "genome.fa"),
+        "fai": os.path.join(gdir, "genome.fa.fai"),
+        "genome_2bit": os.path.join(gdir, "genome.2bit"),
+        "gtf": os.path.join(gdir, "annotation.gtf"),
+        "main_annot": os.path.join(gdir, "main_annotation.rds"),
+        "trna_annot": os.path.join(annotation_dir, "rds_files", "trna.rds"),
+        "repeats_annot": os.path.join(annotation_dir, "rds_files", "repeats.rds"),
+        "rep_idx_tarball": os.path.join(annotation_dir, "rep_idx.tar.gz"),
+    }
+    if cfg["bowtie_index_dir"]:
+        paths["bowtie_index"] = cfg["bowtie_index_dir"]
+        paths["bowtie_index_user"] = True
+    else:
+        paths["bowtie_index"] = os.path.join(gdir, "bowtie_index")
+        paths["bowtie_index_user"] = False
+    if cfg["star_index_dir"]:
+        paths["star_index"] = cfg["star_index_dir"]
+        paths["star_index_user"] = True
+    else:
+        paths["star_index"] = os.path.join(gdir, "star_index")
+        paths["star_index_user"] = False
+    if cfg["rep_idx"]:
+        paths["rep_idx"] = cfg["rep_idx"]
+        paths["rep_idx_user"] = True
+    else:
+        paths["rep_idx"] = os.path.join(cfg["resources_dir"], "rep_idx", organism)
+        paths["rep_idx_user"] = False
+    return paths

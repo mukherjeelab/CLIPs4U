@@ -1,47 +1,22 @@
-FROM ubuntu:22.04
+# CLIPs4U container
+#   docker build -t clips4u .
+#   docker run --rm -v $PWD:/data -w /data clips4u \
+#       snakemake --snakefile /opt/CLIPs4U/workflow/Snakefile --cores 8 --configfile config.yaml
+#
+# The image contains the code of the checkout it was built from (previously the
+# Dockerfile cloned GitHub main at build time, so the image did not match the
+# local code) and uses Miniforge (Mambaforge is deprecated).
+FROM condaforge/miniforge3:24.11.3-2
 
-LABEL base.image="ubuntu:22.04"
-LABEL version="1"
-LABEL software="CLIPs4U"
-LABEL software.version="0.1.0"
-LABEL software.description="CLIPs4U"
-LABEL software.website="https://github.com/mukherjeelab/CLIPs4U/tree/main"
-LABEL software.documentation="https://github.com/mukherjeelab/CLIPs4U/tree/main"
-LABEL software.tags="Transcriptomics, PAR-CLIP, RBPs"
-LABEL maintainer="marcin.sajek@cuanschutz.edu"
-LABEL maintainer.organisation="University of Colorado School of Medicine"
-LABEL maintainer.location="RC1S 10403A, Research Complex 1 South, 12801 E 17th Ave, Aurora, CO 80045, USA"
-LABEL maintainer.lab="Mukherjee Lab"
+LABEL org.opencontainers.image.title="CLIPs4U" \
+      org.opencontainers.image.description="Snakemake workflow for PAR-CLIP data analysis" \
+      org.opencontainers.image.source="https://github.com/mukherjeelab/CLIPs4U" \
+      org.opencontainers.image.licenses="MIT"
 
-# Update apt and install necessary packages
-RUN apt-get update \
-    && apt-get install -y wget git git-lfs bzip2 build-essential \
-    && wget https://github.com/conda-forge/miniforge/releases/latest/download/Mambaforge-Linux-x86_64.sh
+COPY env.yml /tmp/env.yml
+RUN mamba env create -n clips4u -f /tmp/env.yml && mamba clean -afy
 
-# Install Mambaforge
-ENV PATH="/root/mambaforge/bin:$PATH"
-RUN mkdir /root/.conda && bash Mambaforge-Linux-x86_64.sh -b -p /root/mambaforge
-
-# Create a working directory
-RUN mkdir /workspace
-
-# Add the environment file to the working directory
-ADD env.yml /workspace/env.yml
-
-# Set the working directory
-WORKDIR /workspace
-
-# Create conda environment with Mamba
-RUN mamba init bash \
-    && . ~/.bashrc \
-    && mamba env create -f env.yml
-
-# Activate environment
-RUN echo "conda activate CLIPs4U_1" >> ~/.bashrc
-
-# Clone the repository into the working directory
-RUN git lfs install \
-    && git clone https://github.com/mukherjeelab/CLIPs4U.git
-
-# Set the working directory to the cloned repository
-WORKDIR /workspace
+COPY . /opt/CLIPs4U
+ENV PATH=/opt/conda/envs/clips4u/bin:$PATH
+WORKDIR /data
+CMD ["snakemake", "--help"]

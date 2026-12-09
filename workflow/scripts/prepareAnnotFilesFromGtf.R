@@ -1,9 +1,13 @@
-args <- commandArgs(trailingOnly=TRUE)
+# Convert a GTF file into the GRanges RDS object used by the annotation step.
+# Usage: Rscript prepareAnnotFilesFromGtf.R <annotation.gtf> <output.rds>
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 2) {
+  stop("Usage: Rscript prepareAnnotFilesFromGtf.R <annotation.gtf> <output.rds>")
+}
 
 suppressMessages(library(rtracklayer))
-setwd(args[1])
 
-gtf <- rtracklayer::import.gff(args[2])
-cat('gtf file succesfully loaded\n')
-saveRDS(gtf, 'main_annotation.rds')
-cat('main_annotation.rds saved\n')
+gtf <- rtracklayer::import.gff(args[1])
+cat("gtf file successfully loaded\n")
+saveRDS(gtf, args[2])
+cat(args[2], "saved\n")

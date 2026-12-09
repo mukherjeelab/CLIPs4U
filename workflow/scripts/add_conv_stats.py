@@ -1,175 +1,209 @@
-import os
-import pysam
-import pysamstats
-import math
+#!/usr/bin/env python
+"""Add mismatch / conversion statistics to PARalyzer groups and clusters.
+
+For every PARalyzer group the script reports, in transcript orientation, how
+often each reference base (A, C, G, T) is read as each base or as a deletion.
+For every cluster it reports the number of non-conversion mismatches and the
+conversion specificity::
+
+    conversion_specificity = log2(ConversionEventCount / max(NonConversionMismatches, 1))
+
+Re-implementation of the previous pysamstats based script with identical
+counting rules (reads that are unmapped, secondary, QC-failed or duplicates
+are ignored, no base-quality filter, reference bases are upper-cased) but:
+
+* the BAM/FASTA files are opened once per worker instead of once per line,
+* there is no hidden 8000x depth cap (pysamstats' default ``max_depth``),
+* columns are addressed by name instead of position,
+* output paths are explicit arguments,
+* no dependency on the unmaintained ``pysamstats`` package.
+
+PARalyzer reports 1-based, inclusive coordinates (``ClusterSequence`` equals
+the genome at ``[start, end]``, 1-based). The previous script treated them as
+0-based half-open, which shifted every window one base upstream (one base
+outside the cluster was counted, the last cluster base was missed). This is
+fixed via :func:`paralyzer_interval`; the counting functions themselves take
+0-based half-open coordinates.
+"""
+
+from __future__ import annotations
+
 import argparse
-import concurrent.futures
+import csv
+import math
+import sys
+from concurrent.futures import ProcessPoolExecutor
 
-cwd = os.getcwd()
+import pysam
 
-def process_group_line(line, bamfile, genome_ref):
-    bam = pysam.AlignmentFile(bamfile, "rb")
-    group_line = line.strip().split(',')[:7]
-    if line.startswith('Chromosome'):
-        group_line[6] = 'ReadCount'
-        group_line.extend([
-            'A_match', 'A_C', 'A_G', 'A_T', 'A_del',
-            'C_match', 'C_A', 'C_G', 'C_T', 'C_del',
-            'G_match', 'G_A', 'G_C', 'G_T', 'G_del',
-            'T_match', 'T_A', 'T_C', 'T_G', 'T_del'
-        ])
-        result = '\t'.join(group_line) + '\n'
-    else:
-        group_line[6] = int(group_line[6])
-        group_line.extend([0] * 20)
-        for rec in pysamstats.stat_variation_strand(
-                bam, chrom=group_line[0], start=int(group_line[2]), end=int(group_line[3]),
-                pad=True, truncate=True, fafile=genome_ref, one_based=False):
-            if group_line[1] == '+':
-                if rec['ref'] == 'A':
-                    group_line[7] += int(rec['A_fwd'])
-                    group_line[8] += int(rec['C_fwd'])
-                    group_line[9] += int(rec['G_fwd'])
-                    group_line[10] += int(rec['T_fwd'])
-                    group_line[11] += int(rec['deletions_fwd'])
-                elif rec['ref'] == 'C':
-                    group_line[12] += int(rec['C_fwd'])
-                    group_line[13] += int(rec['A_fwd'])
-                    group_line[14] += int(rec['G_fwd'])
-                    group_line[15] += int(rec['T_fwd'])
-                    group_line[16] += int(rec['deletions_fwd'])
-                elif rec['ref'] == 'G':
-                    group_line[17] += int(rec['G_fwd'])
-                    group_line[18] += int(rec['A_fwd'])
-                    group_line[19] += int(rec['C_fwd'])
-                    group_line[20] += int(rec['T_fwd'])
-                    group_line[21] += int(rec['deletions_fwd'])
-                elif rec['ref'] == 'T':
-                    group_line[22] += int(rec['T_fwd'])
-                    group_line[23] += int(rec['A_fwd'])
-                    group_line[24] += int(rec['C_fwd'])
-                    group_line[25] += int(rec['G_fwd'])
-                    group_line[26] += int(rec['deletions_fwd'])
-            else:
-                if rec['ref'] == 'T':
-                    group_line[7] += int(rec['T_rev'])
-                    group_line[8] += int(rec['G_rev'])
-                    group_line[9] += int(rec['C_rev'])
-                    group_line[10] += int(rec['A_rev'])
-                    group_line[11] += int(rec['deletions_rev'])
-                elif rec['ref'] == 'G':
-                    group_line[12] += int(rec['G_rev'])
-                    group_line[13] += int(rec['T_rev'])
-                    group_line[14] += int(rec['C_rev'])
-                    group_line[15] += int(rec['A_rev'])
-                    group_line[16] += int(rec['deletions_rev'])
-                elif rec['ref'] == 'C':
-                    group_line[17] += int(rec['C_rev'])
-                    group_line[18] += int(rec['T_rev'])
-                    group_line[19] += int(rec['G_rev'])
-                    group_line[20] += int(rec['A_rev'])
-                    group_line[21] += int(rec['deletions_rev'])
-                elif rec['ref'] == 'A':
-                    group_line[22] += int(rec['A_rev'])
-                    group_line[23] += int(rec['T_rev'])
-                    group_line[24] += int(rec['G_rev'])
-                    group_line[25] += int(rec['C_rev'])
-                    group_line[26] += int(rec['deletions_rev'])
-        result = '\t'.join(map(str, group_line)) + '\n'
-    bam.close()
-    return result
+BASES = "ACGT"
+COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A", "N": "N"}
+SKIP_FLAGS = 0x4 | 0x100 | 0x200 | 0x400  # unmapped, secondary, qcfail, duplicate
+MAX_DEPTH = 100_000_000
 
-def process_clust_line(line, bamfile, genome_ref, conversion):
-    bam = pysam.AlignmentFile(bamfile, "rb")
-    clust_line = line.strip().split(',')
-    if line.startswith('Chromosome'):
-        clust_line[11] = 'NonConversionEventCount'
-        if conversion == "T>C":
-            clust_line.extend(['NonT2CConversionCount', 'conversion_specificity'])
-        elif conversion == "G>A":
-            clust_line.extend(['NonG2AConversionCount', 'conversion_specificity'])
-        #print(f"Extended header: {clust_line}")  # Debug statement
-        result = '\t'.join(clust_line) + '\n'
-    else:
-        clust_line[11] = int(clust_line[11])
-        clust_line.append(0)
-        for rec in pysamstats.stat_variation_strand(
-                bam, chrom=clust_line[0], start=int(clust_line[2]), end=int(clust_line[3]),
-                pad=True, truncate=True, fafile=genome_ref, one_based=False):
-            if conversion == "T>C":
-                if clust_line[1] == '+':
-                    if rec['ref'] == 'T':
-                        noTC = int(rec['mismatches_fwd']) - int(rec['C_fwd'])
-                        clust_line[12] += noTC
-                    else:
-                        clust_line[12] += int(rec['mismatches_fwd'])
-                else:
-                    if rec['ref'] == 'A':
-                        noTC = int(rec['mismatches_rev']) - int(rec['G_rev'])
-                        clust_line[12] += noTC
-                    else:
-                        clust_line[12] += int(rec['mismatches_rev'])
-            elif conversion == "G>A":
-                if clust_line[1] == '+':
-                    if rec['ref'] == 'G':
-                        noGA = int(rec['mismatches_fwd']) - int(rec['A_fwd'])
-                        clust_line[12] += noGA
-                    else:
-                        clust_line[12] += int(rec['mismatches_fwd'])
-                else:
-                    if rec['ref'] == 'C':
-                        noGA = int(rec['mismatches_rev']) - int(rec['T_rev'])
-                        clust_line[12] += noGA
-                    else:
-                        clust_line[12] += int(rec['mismatches_rev'])
-        if clust_line[12] == 0:
-            clust_line[12] += 1
-        clust_line.append(math.log2(int(clust_line[10]) / clust_line[12]))
-        result = '\t'.join(map(str, clust_line)) + '\n'
-    bam.close()
-    return result
+GROUP_STAT_COLUMNS = [
+    f"{ref}_{obs}"
+    for ref in BASES
+    for obs in ["match"] + [b for b in BASES if b != ref] + ["del"]
+]
 
-def run_clusters_stats(bamfile, groups, clusters, genome, threads, conversion):
-    max_threads = threads
-    genome_ref = genome
+_bam = None
+_fasta = None
 
-    groupfile = groups
-    output_stats_group = os.path.join(cwd, 'stats', f'{os.path.basename(groupfile).replace(".groups", "_groups_conv_stats.tsv")}')
 
-    clustfile = clusters
-    output_stats_clust = os.path.join(cwd, 'stats', f'{os.path.basename(clustfile).replace(".clusters", "_clusters_conv_stats.tsv")}')
+def _init_worker(bam_path: str, fasta_path: str) -> None:
+    global _bam, _fasta
+    _bam = pysam.AlignmentFile(bam_path, "rb")
+    _fasta = pysam.FastaFile(fasta_path)
 
-    print(f'Adding groups conversion stats to {groupfile.replace(".groups", "")}')
-    with open(groupfile, 'r') as f, open(output_stats_group, 'w') as g:
-        lines = f.readlines()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_threads) as executor:
-            results = list(executor.map(lambda line: process_group_line(line, bamfile, genome_ref), lines))
-        for result in results:
-            g.write(result)
-    print('Conversion stats added to groups')
 
-    print(f'Adding clusters conversion stats to {clustfile.replace(".clusters", "")}')
-    with open(clustfile, 'r') as f, open(output_stats_clust, 'w') as g:
-        lines = f.readlines()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_threads) as executor:
-            results = list(executor.map(lambda line: process_clust_line(line, bamfile, genome_ref, conversion), lines))
-        for result in results:
-            g.write(result)
-    print('Conversion stats added to clusters')
+def iter_columns(bam, fasta, chrom: str, start: int, end: int, strand: str):
+    """Yield ``(ref_base, observed_bases)`` per position, in transcript orientation.
 
-    return output_stats_group, output_stats_clust
+    ``observed_bases`` is a list of single letters (``A``, ``C``, ``G``, ``T``,
+    ``N``) or ``"del"`` for reads on the same strand as the feature.
+    """
+    want_reverse = strand == "-"
+    ref_seq = fasta.fetch(chrom, start, end).upper()
+    for column in bam.pileup(
+        chrom, start, end,
+        truncate=True,
+        stepper="nofilter",
+        min_base_quality=0,
+        ignore_overlaps=False,
+        ignore_orphans=False,
+        compute_baq=False,
+        max_depth=MAX_DEPTH,
+    ):
+        pos = column.reference_pos
+        ref = ref_seq[pos - start]
+        observed = []
+        for read in column.pileups:
+            aln = read.alignment
+            if aln.flag & SKIP_FLAGS or aln.is_reverse != want_reverse:
+                continue
+            if read.is_del:
+                if not read.is_refskip:
+                    observed.append("del")
+                continue
+            observed.append(aln.query_sequence[read.query_position].upper())
+        if want_reverse:
+            ref = COMPLEMENT.get(ref, "N")
+            observed = [o if o == "del" else COMPLEMENT.get(o, "N") for o in observed]
+        yield ref, observed
 
-def main(args):
-    run_clusters_stats(args.bamfile, args.groups, args.clusters, args.genome, args.threads, args.conv)
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Add conversion stats to PARalyzer groups and clusters')
-    parser.add_argument('--bamfile', type=str, help='PARalyzer utilized BAM', required=True)
-    parser.add_argument('--groups', type=str, help='PARalyzer groups file', required=True)
-    parser.add_argument('--clusters', type=str, help='PARalyzer clusters file', required=True)
-    parser.add_argument('--genome', type=str, help='Genome fasta file', required=True)
-    parser.add_argument('--threads', type=int, help='Number of threads', required=True)
-    parser.add_argument('--conv', type=str, help='Conversion, possible values are T>C for s4U or G>A for s6G', required=True)
-    args = parser.parse_args()
-    main(args)
+def group_stats(bam, fasta, chrom: str, start: int, end: int, strand: str) -> dict:
+    counts = dict.fromkeys(GROUP_STAT_COLUMNS, 0)
+    for ref, observed in iter_columns(bam, fasta, chrom, start, end, strand):
+        if ref not in BASES:
+            continue
+        for obs in observed:
+            if obs == ref:
+                counts[f"{ref}_match"] += 1
+            elif obs == "del":
+                counts[f"{ref}_del"] += 1
+            elif obs in BASES:
+                counts[f"{ref}_{obs}"] += 1
+    return counts
 
+
+def non_conversion_mismatches(bam, fasta, chrom: str, start: int, end: int, strand: str, conversion: str) -> int:
+    """Count mismatches that are not the expected conversion (deletions excluded, N included)."""
+    conv_ref, conv_obs = conversion.split(">")
+    total = 0
+    for ref, observed in iter_columns(bam, fasta, chrom, start, end, strand):
+        for obs in observed:
+            if obs == "del" or obs == ref:
+                continue
+            if ref == conv_ref and obs == conv_obs:
+                continue
+            total += 1
+    return total
+
+
+def conversion_specificity(conversion_events: int, non_conversion: int) -> float:
+    return math.log2(int(conversion_events) / max(int(non_conversion), 1))
+
+
+def paralyzer_interval(start, end) -> tuple[int, int]:
+    """Convert PARalyzer 1-based inclusive coordinates to 0-based half-open."""
+    return int(start) - 1, int(end)
+
+
+def _process_group(row: dict) -> dict:
+    start, end = paralyzer_interval(row["GroupStart"], row["GroupEnd"])
+    return group_stats(_bam, _fasta, row["Chromosome"], start, end, row["Strand"])
+
+
+def _process_cluster(args) -> int:
+    row, conversion = args
+    start, end = paralyzer_interval(row["ClusterStart"], row["ClusterEnd"])
+    return non_conversion_mismatches(_bam, _fasta, row["Chromosome"], start, end, row["Strand"], conversion)
+
+
+def _read_csv(path: str) -> tuple[list[str], list[dict]]:
+    with open(path, newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+        return list(reader.fieldnames or []), rows
+
+
+def _map(func, items, bam: str, genome: str, threads: int):
+    if threads <= 1:
+        _init_worker(bam, genome)
+        return [func(item) for item in items]
+    with ProcessPoolExecutor(max_workers=threads, initializer=_init_worker, initargs=(bam, genome)) as pool:
+        return list(pool.map(func, items, chunksize=max(1, len(items) // (threads * 4) or 1)))
+
+
+def process_groups(groups: str, out: str, bam: str, genome: str, threads: int) -> None:
+    fields, rows = _read_csv(groups)
+    if not fields:
+        fields = ["Chromosome", "Strand", "GroupStart", "GroupEnd", "GroupID", "GroupSequence", "ReadCount"]
+    keep = fields[:7]
+    stats = _map(_process_group, rows, bam, genome, threads)
+    with open(out, "w") as handle:
+        handle.write("\t".join(keep + GROUP_STAT_COLUMNS) + "\n")
+        for row, st in zip(rows, stats):
+            values = [row[k] for k in keep] + [str(st[c]) for c in GROUP_STAT_COLUMNS]
+            handle.write("\t".join(values) + "\n")
+
+
+def process_clusters(clusters: str, out: str, bam: str, genome: str, threads: int, conversion: str) -> None:
+    fields, rows = _read_csv(clusters)
+    if not fields:
+        fields = ["Chromosome", "Strand", "ClusterStart", "ClusterEnd", "ClusterID", "ClusterSequence",
+                  "ReadCount", "ModeLocation", "ModeScore", "ConversionLocationCount",
+                  "ConversionEventCount", "NonConversionEventCount"]
+    non_conv_col = "NonT2CConversionCount" if conversion == "T>C" else "NonG2AConversionCount"
+    counts = _map(_process_cluster, [(row, conversion) for row in rows], bam, genome, threads)
+    with open(out, "w") as handle:
+        handle.write("\t".join(fields + [non_conv_col, "conversion_specificity"]) + "\n")
+        for row, non_conv in zip(rows, counts):
+            spec = conversion_specificity(row["ConversionEventCount"], non_conv)
+            values = [row[k] for k in fields] + [str(max(non_conv, 1)), str(spec)]
+            handle.write("\t".join(values) + "\n")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--bamfile", required=True, help="PARalyzer utilized BAM (sorted, indexed)")
+    parser.add_argument("--groups", required=True, help="PARalyzer .groups file")
+    parser.add_argument("--clusters", required=True, help="PARalyzer .clusters file")
+    parser.add_argument("--genome", required=True, help="Genome FASTA (with .fai)")
+    parser.add_argument("--out-groups", required=True)
+    parser.add_argument("--out-clusters", required=True)
+    parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--conv", choices=["T>C", "G>A"], default="T>C",
+                        help="Expected conversion: T>C for 4SU, G>A for 6SG")
+    args = parser.parse_args(argv)
+    process_groups(args.groups, args.out_groups, args.bamfile, args.genome, args.threads)
+    print("Conversion stats added to groups", file=sys.stderr)
+    process_clusters(args.clusters, args.out_clusters, args.bamfile, args.genome, args.threads, args.conv)
+    print("Conversion stats added to clusters", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
