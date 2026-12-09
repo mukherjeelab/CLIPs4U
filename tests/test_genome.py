@@ -65,7 +65,7 @@ def test_resource_paths_default(defaults, repo_dir, tmp_path):
     assert genome_id(cfg) == "GRCh38_gencode_50"
     assert paths["genome"] == str(tmp_path / "GRCh38_gencode_50" / "genome.fa")
     assert paths["bowtie_index"] == str(tmp_path / "GRCh38_gencode_50" / "bowtie_index")
-    assert paths["rep_idx"] == str(tmp_path / "rep_idx" / "hs")
+    assert paths["rep_idx"] == str(tmp_path / "GRCh38_gencode_50" / "rep_index")
     assert not paths["bowtie_index_user"]
     # nothing inside the repository's tracked annotation dir is written to
     assert not paths["rep_idx"].startswith(os.path.join(repo_dir, "annotation"))

@@ -24,7 +24,10 @@ cutadapt_params2: "" #(OPTIONAL) leave empty to ommit this step, if you want to 
 umi: "" #(OPTIONAL) leave empty if you don't have UMIs, for 5' UMIs positive integer equal UMI length, if 3'UMIs - negative integer equal UMI length
 #removing repetitive elements
 rem_rep: ""  #(OPTIONAL) leave empty to omit this step, put True or 1 if you want to remove repetitive elements
-rep_idx: "" #(OPTIONAL) STAR index of repetitive elements; default: extracted from annotation/{organism}/rep_idx.tar.gz into resources_dir
+rep_idx: "" #(OPTIONAL) STAR index of the repeat / abundant-RNA filter library; default: built automatically in resources_dir
+dfam_source: "" #(OPTIONAL) repeat consensus sequences for the filter library; "" = Dfam curated families of the organism (API), "none", or a FASTA path/URL
+rrna45s_source: "" #(OPTIONAL) 45S pre-rRNA for the filter library; "" = RefSeq NR_046235.3 (human) / NR_046233.2 (mouse), "none", or a FASTA path/URL
+rep_library_gene_types: "rRNA,rRNA_pseudogene" #(OPTIONAL) GTF gene types added to the filter library ("none" to skip)
 star_rem_reps_params: "" #(OPTIONAL)
 #genome alignment
 aligner: ""  #(OPTIONAL) "bowtie" (default) or "star"

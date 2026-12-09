@@ -148,21 +148,25 @@ def test_star_end_to_end(tmp_path):
 
 
 @pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie", "STAR"), reason="STAR not on PATH")
-@pytest.mark.skipif(os.path.getsize(os.path.join(REPO, "annotation", "hs", "rep_idx.tar.gz")) < 1_000_000,
-                    reason="rep_idx.tar.gz is a git-lfs pointer (git lfs pull needed)")
-def test_repeat_removal_uses_bundled_index(tmp_path):
-    info = make_project(str(tmp_path), samples=("siteA",))
+def test_repeat_removal_with_rebuilt_library(tmp_path):
+    """rem_rep: the filter library is built from the configured sources and indexed with STAR;
+    reads from the planted repeat family / 45S are removed before genome mapping."""
+    info = make_project(str(tmp_path), samples=("siteA",), repeat_library=True)
     cfg = yaml.safe_load(open(info["config"]))
-    cfg["rem_rep"] = True
-    yaml.safe_dump(cfg, open(info["config"], "w"))
     res = run(info["work"], info["config"], ["stats/siteA_clusters_conv_stats.tsv"])
     assert res.returncode == 0, res.stderr[-5000:]
-    rep_idx = os.path.join(cfg["resources_dir"], "rep_idx", "hs")
-    assert os.path.exists(os.path.join(rep_idx, "SA")) and os.path.exists(os.path.join(rep_idx, "chrName.txt"))
-    assert os.path.exists(os.path.join(info["work"], "ali", "siteA_reps.bam"))
-    # the tarball in the repository is left untouched
-    assert os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx.tar.gz"))
-    check_outputs(info, info["work"])
+    lib_dir = os.path.join(cfg["resources_dir"], "custom_genome", "rep_library")
+    summary = open(os.path.join(lib_dir, "rep_library_summary.tsv")).read()
+    assert "Dfam consensus\t1\t400" in summary and "45S pre-rRNA\t1\t2000" in summary
+    assert os.path.exists(os.path.join(cfg["resources_dir"], "custom_genome", "rep_index", "SA"))
+    # reads from the library ended up in the repeat BAM ...
+    work = info["work"]
+    mapped = int(pysam.view("-c", "-F", "4", os.path.join(work, "ali", "siteA_reps.bam")).strip())
+    distinct = len(info["repeat_inserts"]["siteA"])
+    assert mapped >= 0.9 * distinct, (mapped, distinct)
+    assert not os.path.exists(os.path.join(work, "reads", "siteA_rm_rep.fa"))  # temp file removed
+    # the binding sites are still found
+    check_outputs(info, work)
 
 
 def _r_packages_available():

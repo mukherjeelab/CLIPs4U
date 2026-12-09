@@ -99,6 +99,33 @@ def resolve_annotation_sources(cfg: Mapping[str, Any]) -> dict:
     return resolved
 
 
+def resolve_rep_library_sources(cfg: Mapping[str, Any]) -> dict:
+    """Sources of the repeat / abundant-RNA filter library (``rem_rep`` step).
+
+    ``dfam_source``: ``""`` = Dfam API for the organism's taxon, ``"none"``, or a FASTA path/URL.
+    ``rrna45s_source``: ``""`` = RefSeq 45S pre-rRNA of the organism (NCBI efetch), ``"none"``, or FASTA path/URL.
+    Both do not depend on the assembly, so they also apply to user-supplied genomes.
+    """
+    from clips4u.replib import DFAM_TAXA, RRNA_45S, efetch_fasta_url
+
+    out = {}
+    dfam = str(cfg.get("dfam_source") or "").strip()
+    if dfam.lower() == "none":
+        out["dfam"] = None
+    elif dfam:
+        out["dfam"] = {"source": dfam}
+    else:
+        out["dfam"] = {"taxon": DFAM_TAXA[cfg["organism"]]}
+    rrna = str(cfg.get("rrna45s_source") or "").strip()
+    if rrna.lower() == "none":
+        out["rrna45s"] = None
+    else:
+        out["rrna45s"] = rrna or efetch_fasta_url(RRNA_45S[cfg["organism"]])
+    types = str(cfg.get("rep_library_gene_types") if cfg.get("rep_library_gene_types") is not None else "rRNA,rRNA_pseudogene")
+    out["gene_types"] = "" if types.strip().lower() == "none" else types.replace(" ", "")
+    return out
+
+
 def merge_cli_params(base: str, override: str) -> str:
     """Merge two ``--key value [value ...]`` command-line strings.
 
@@ -142,7 +169,6 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     """All reference/derived file paths used by the workflow."""
     gdir = os.path.join(cfg["resources_dir"], genome_id(cfg))
     organism = cfg["organism"]
-    annotation_dir = os.path.join(repo_dir, "annotation", organism)
     paths = {
         "genome_dir": gdir,
         "genome": os.path.join(gdir, "genome.fa"),
@@ -156,7 +182,8 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         "repeats_table": os.path.join(gdir, "repeats_annotation.tsv.gz"),
         "trna_annot": os.path.join(gdir, "trna_annotation.rds"),
         "repeats_annot": os.path.join(gdir, "repeats_annotation.rds"),
-        "rep_idx_tarball": os.path.join(annotation_dir, "rep_idx.tar.gz"),
+        # repeat / abundant-RNA filter library and its STAR index (rules/rep_library.smk)
+        "rep_library_dir": os.path.join(gdir, "rep_library"),
     }
     if cfg["bowtie_index_dir"]:
         paths["bowtie_index"] = cfg["bowtie_index_dir"]
@@ -174,6 +201,6 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         paths["rep_idx"] = cfg["rep_idx"]
         paths["rep_idx_user"] = True
     else:
-        paths["rep_idx"] = os.path.join(cfg["resources_dir"], "rep_idx", organism)
+        paths["rep_idx"] = os.path.join(gdir, "rep_index")
         paths["rep_idx_user"] = False
     return paths

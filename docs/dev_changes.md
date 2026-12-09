@@ -191,6 +191,37 @@ New rules (`rules/annotation_resources.smk`) build both for the selected assembl
   found in the public reads (the previous adapters matched < 0.1 % of reads → 0.21 % mapped).
 * Without inputs and without the downloaded test file, the workflow stops with a hint to run the script.
 
+## Phase 2 – mature small-RNA reference and false-conversion masking (in progress)
+
+### 2.1 Repeat / abundant-RNA filter library rebuilt from primary sources
+The bundled `annotation/{hs,mm}/rep_idx.tar.gz` (STAR indexes of an undocumented `hg38rep_rRNA.fa`,
+STAR 2.7.4a) were inspected and removed. The human index contained 1,822 sequences (1.74 Mb):
+~1,250 RepeatMasker/Dfam-style repeat-family consensus sequences (incl. RNA families LSU/SSU rRNA, 5S, 7SL,
+7SK, U1, U2, tRNA), the 45S pre-rRNA NR_046235.3, and 568 GENCODE `rRNA` / `rRNA_pseudogene` transcripts
+(5S / 5.8S genes and pseudogenes).
+
+New rules (`rules/rep_library.smk`) rebuild the same composition for the selected organism / release in
+`resources_dir/<genome>/rep_library` and index it with STAR (`--genomeSAindexNbases` /
+`--genomeChrBinNbits` computed from the library size):
+
+| component | source | config |
+|---|---|---|
+| repeat-family consensus | Dfam API, curated families of taxon 9606 / 10090 incl. ancestors (version recorded in `dfam.fa.version`) | `dfam_source` |
+| 45S pre-rRNA | RefSeq NR_046235.3 (human) / NR_046233.2 (mouse) via NCBI efetch | `rrna45s_source` |
+| rRNA genes / pseudogenes | GTF of the selected release, spliced from the genome | `rep_library_gene_types` |
+
+Validation (human, Dfam 4.0 / GENCODE v50): 1,954 sequences, 1.87 Mb (1,403 Dfam families, 1,111 names shared
+with the old library; the 142 old-only names are RepBase aggregate entries such as `Alu`, `HERVH-full`),
+STAR SAindex 9 as before. On the ZFP36 collapsed reads, 22.4 % vs 22.8 % (old) of distinct reads hit the
+library, 422,711 reads are removed by both (~90 % of each set), 1.417 M vs 1.433 M raw reads (−1.1 %); the top
+targets are the same (45S ≈ 118 k collapsed reads, then LSU / SSU rRNA).
+
+The library is assembly independent except for the GTF part, so repeat removal now also works for mouse
+GRCm38 and for user-supplied genomes. Tests: `test_replib.py` (Dfam paging, FASTA/GTF parsing, minus-strand
+multi-exon transcripts, STAR parameters, CLI, source resolution), dry-run tests (rules and default sources for
+human / mouse, overrides, user index), integration test with a synthetic repeat family and 45S that are
+absent from the genome (≥ 90 % of their distinct reads land in the repeat BAM, binding sites still recovered).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

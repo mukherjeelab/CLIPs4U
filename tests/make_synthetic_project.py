@@ -62,7 +62,8 @@ def write_annotation_sources(data: str, sites) -> dict:
 
 
 def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: int = 150,
-                 background: int = 400, samples=("siteA", "siteB"), annotation_sources: bool = True) -> dict:
+                 background: int = 400, samples=("siteA", "siteB"), annotation_sources: bool = True,
+                 repeat_library: bool = False, repeat_reads: int = 300) -> dict:
     rng = random.Random(seed)
     os.makedirs(outdir, exist_ok=True)
     data = os.path.join(outdir, "data")
@@ -99,6 +100,19 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
         seq = chroms[chrom][start:start + length]
         return seq if strand == "+" else revcomp(seq)
 
+    # optional repeat / abundant-RNA filter library: a repeat-family consensus and a
+    # "45S" that are NOT part of the genome; reads sampled from them must be removed
+    # by the rem_rep step
+    rep_seqs = {}
+    if repeat_library:
+        rep_seqs = {"DF999_SYNREP1": "".join(rng.choice("ACGT") for _ in range(400)),
+                    "NR_SYN45S": "".join(rng.choice("ACGT") for _ in range(2000))}
+        with open(os.path.join(data, "repeats_consensus.fa"), "w") as handle:
+            handle.write(f">DF999_SYNREP1\n{rep_seqs['DF999_SYNREP1']}\n")
+        with open(os.path.join(data, "rrna45s.fa"), "w") as handle:
+            handle.write(f">NR_SYN45S synthetic 45S\n{rep_seqs['NR_SYN45S']}\n")
+    repeat_inserts = {}
+
     fastqs = {}
     for s_idx, sample in enumerate(samples):
         records = []
@@ -120,6 +134,16 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
             length = rng.randint(20, 32)
             start = rng.randint(0, len(chroms[chrom]) - length - 1)
             records.append(tx_seq(chrom, start, length, rng.choice("+-")))
+        inserts = set()
+        for _ in range(repeat_reads if rep_seqs else 0):
+            seq = rep_seqs[rng.choice(sorted(rep_seqs))]
+            length = rng.randint(20, 32)
+            start = rng.randint(0, len(seq) - length)
+            insert = seq[start:start + length]
+            insert = insert if rng.random() < 0.5 else revcomp(insert)
+            inserts.add(insert)
+            records.append(insert)
+        repeat_inserts[sample] = inserts
         rng.shuffle(records)
         path = os.path.join(work, f"{sample}.fq.gz")
         with gzip.open(path, "wt") as handle:
@@ -139,11 +163,15 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
     }
     if annotation_sources:
         config.update(write_annotation_sources(data, sites))
+    if repeat_library:
+        config.update({"rem_rep": True,
+                       "dfam_source": os.path.join(data, "repeats_consensus.fa"),
+                       "rrna45s_source": os.path.join(data, "rrna45s.fa")})
     config_path = os.path.join(outdir, "config.yaml")
     with open(config_path, "w") as handle:
         yaml.safe_dump(config, handle)
     return {"work": work, "config": config_path, "genome": genome, "gtf": gtf, "sites": sites,
-            "fastqs": fastqs, "chroms": chroms}
+            "fastqs": fastqs, "chroms": chroms, "repeat_inserts": repeat_inserts}
 
 
 if __name__ == "__main__":

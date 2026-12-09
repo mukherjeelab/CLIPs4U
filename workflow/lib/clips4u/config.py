@@ -32,6 +32,7 @@ STRING_KEYS = (
     "three_prime_adapter", "five_prime_adapter", "genome_fasta", "gtf",
     "annot_rank", "rep_idx", "bowtie_index_dir", "star_index_dir",
     "resources_dir", "samplesheet", "trna_source", "rmsk_source", "chrom_alias_source",
+    "dfam_source", "rrna45s_source",
 )
 
 

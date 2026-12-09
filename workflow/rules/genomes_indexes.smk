@@ -145,21 +145,6 @@ if not REF["star_index_user"]:
             """
 
 
-if not REF["rep_idx_user"]:
-
-    rule extract_rep_index:
-        # The tarball is left untouched (previously it was extracted into the
-        # repository and deleted while the Snakefile was being parsed).
-        input:
-            REF["rep_idx_tarball"],
-        output:
-            touch(os.path.join(REF["rep_idx"], "index.done")),
-        params:
-            outdir=REF["rep_idx"],
-        shell:
-            "mkdir -p {params.outdir} && tar -xzf {input} -C {params.outdir} --strip-components=2"
-
-
 def bowtie_index_input(wildcards):
     return [] if REF["bowtie_index_user"] else [os.path.join(REF["bowtie_index"], "index.done")]
 

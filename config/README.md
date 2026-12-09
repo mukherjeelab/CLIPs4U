@@ -66,13 +66,16 @@ Section from default config is shown below.
 
 **TIP:** Reads that are to long can cause further issues with PARalyzer (e.g. reported [here](https://github.com/ohlerlab/PARpipe/issues/6)). Consider setting a max read length parameter, e.g. `-M 50`.
 
-Removing repetitive elements section is skipped with default settings. User can perform removing repetitive element before genome alignent by setting `rem_rep` to `True`. CLIPs4U is using [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) for this task. It is using default repetitive elments index and STAR parameters if `rep_idx` and `star_rem_reps_params` are empty.
+Removing repetitive elements section is skipped with default settings. User can perform removing repetitive element before genome alignent by setting `rem_rep` to `True`. CLIPs4U is using [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) for this task. If `rep_idx` is empty, the filter library and its STAR index are built automatically in `resources_dir` for the selected organism / GENCODE release from: Dfam curated repeat-family consensus sequences (incl. RNA-derived families such as LSU/SSU rRNA, 5S, 7SL, 7SK, U1/U2/U6 and tRNA families; `dfam_source`), the 45S pre-rRNA (RefSeq NR_046235.3 / NR_046233.2; `rrna45s_source`) and the `rRNA` / `rRNA_pseudogene` transcripts of the GTF (`rep_library_gene_types`). A summary is written to `rep_library/rep_library_summary.tsv`. Default STAR parameters are used if `star_rem_reps_params` is empty.
 
 Section from default config is shown below.
 ```
     #removing repetitive elements
     'rem_rep' : "",  #(OPTIONAL) leave empty to omit this step, put True or 1 if you want to remove repetitive elements
-    'rep_idx' : "", #(OPTIONAL) default: CLIPs4U/annotation/{organism}/rep_idx
+    'rep_idx' : "", #(OPTIONAL) default: built automatically in resources_dir
+    'dfam_source' : "", #(OPTIONAL) "" = Dfam curated families of the organism, "none", or a FASTA path/URL
+    'rrna45s_source' : "", #(OPTIONAL) "" = RefSeq 45S pre-rRNA of the organism, "none", or a FASTA path/URL
+    'rep_library_gene_types' : "rRNA,rRNA_pseudogene", #(OPTIONAL) GTF gene types added to the library
     'star_rem_reps_params' : "--runMode alignReads --genomeLoad NoSharedMemory --alignEndsType EndToEnd --outSAMunmapped Within --outFilterMultimapNmax 30 --outFilterMultimapScoreRange 1 --outSAMtype BAM Unsorted --outFilterType BySJout --outBAMcompression 10 --outReadsUnmapped Fastx --outFilterScoreMin 10 --outSAMattrRGline ID:foo --outSAMattributes All --outSAMmode Full", #(OPTIONAL)
 ```
 

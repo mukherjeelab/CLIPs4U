@@ -101,9 +101,8 @@ def test_dry_run_has_no_side_effects(project, tmp_path):
     assert res.returncode == 0, res.stderr
     assert set(os.listdir(work)) - before <= {".snakemake"}
     assert not (tmp_path / "resources").exists()
-    # the repository itself is not modified either (old code extracted/deleted rep_idx.tar.gz)
-    assert os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx.tar.gz"))
-    assert not os.path.exists(os.path.join(REPO, "annotation", "hs", "rep_idx"))
+    # the repository itself is not modified either (old code extracted/deleted rep_idx.tar.gz there)
+    assert sorted(os.listdir(os.path.join(REPO, "annotation", "hs"))) == ["annot_categories.txt"]
 
 
 def test_star_rem_rep_second_trim(project):
@@ -113,10 +112,30 @@ def test_star_rem_rep_second_trim(project):
     counts = job_counts(res.stdout)
     for rule in ["genome_alignment_star", "remove_rep", "trim_adapters_r2"]:
         assert counts.get(rule) == 2, (rule, counts)
-    for rule in ["star_index", "extract_rep_index"]:
+    for rule in ["star_index", "fetch_dfam", "fetch_rrna45s", "build_rep_library", "rep_star_index"]:
         assert counts.get(rule) == 1, (rule, counts)
+    assert "extract_rep_index" not in counts
+    # filter library: Dfam families of human (taxon 9606) + RefSeq 45S + GTF rRNA genes
+    assert "--taxon 9606" in res.stdout
+    assert "id=NR_046235.3" in res.stdout
+    assert "--gene-types rRNA,rRNA_pseudogene" in res.stdout
     assert "bowtie_index" not in counts and "genome_alignment_bowtie" not in counts
     assert "--outFileNamePrefix ali/s1." in res.stdout  # -> ali/s1.Log.final.out read by the report
+
+
+def test_rep_library_sources_configurable(project, tmp_path):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(rem_rep=True, organism="mm", dfam_source=str(tmp_path / "lib.fa"),
+                                                 rrna45s_source="none", rep_library_gene_types="none"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("fetch_dfam") == 1 and "fetch_rrna45s" not in counts
+    assert f"--source '{tmp_path / 'lib.fa'}'" in res.stdout
+    res = snakemake(work, configfile=make_config(rem_rep=True, organism="mm"))
+    assert "--taxon 10090" in res.stdout and "id=NR_046233.2" in res.stdout
+    res = snakemake(work, configfile=make_config(rem_rep=True, rep_idx=str(tmp_path / "myidx")))
+    counts = job_counts(res.stdout)
+    assert not {"fetch_dfam", "build_rep_library", "rep_star_index"} & set(counts)
 
 
 def test_user_supplied_indexes_are_not_rebuilt(project, tmp_path):

@@ -25,7 +25,7 @@ Done; see [dev_changes.md](dev_changes.md). Validated on synthetic data and on t
    bundled RDS files removed (user request).
 4. ◐ Re-run ZFP36 on v50 with the new annotation and compare with the v45 run; refresh `test_out/`.
 
-## Phase 2 – Mature small-RNA reference and false-conversion masking ☐
+## Phase 2 – Mature small-RNA reference and false-conversion masking ◐
 Design decisions (agreed):
 * tRNA/rRNA-derived reads are **kept and analysed by default**; discarding them is an opt-in config switch.
   Report them in their own section (tRNAs aggregated by isotype/anticodon, rRNA by 18S/5.8S/28S/ETS/ITS);
@@ -37,6 +37,8 @@ Design decisions (agreed):
 * Hard-masking genomic copies vs. aligner tuning: **to be decided by the experiment in Phase 4**.
 
 Tasks:
+0. ☑ Rebuild the repeat filter index (`rep_idx`) from primary sources (Dfam, RefSeq 45S, GTF rRNA genes);
+   bundled tarballs removed (see dev_changes.md, Phase 2.1).
 1. ☐ Rule(s) that build the extended reference for the chosen release: genome + padded contigs →
    FASTA, `.fai`, **combined 2bit for PARalyzer**, aligner indexes; masking mode configurable
    (`none` / `full` / `partial`).
@@ -46,8 +48,8 @@ Tasks:
    dbSNP / user VCF T/C sites, optional control-library T>C sites. Applied in `add_conv_stats.py`
    and via a PARalyzer-only 2bit with masked bases set to N (verify PARalyzer behaviour first).
 4. ☐ Optional discarding of small-RNA reads; separate tRNA/rRNA report section.
-5. ☐ Replace the bundled `rep_idx` STAR index (built from the old repeat set) by an index built from the
-   new reference / rmsk; keep repeat pre-mapping as an option.
+5. ☐ Decide how the repeat filter (task 0) and the mature small-RNA contigs interact (contigs keep reads
+   by default; filter remains opt-in).
 
 ## Phase 3 – Aligner options ☐
 1. ☐ bowtie2 as a third aligner: `--end-to-end` first; test PARalyzer with soft-clipped CIGARs before
