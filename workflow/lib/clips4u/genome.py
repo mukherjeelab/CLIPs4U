@@ -288,6 +288,11 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     else:
         paths["bowtie2_index"] = os.path.join(paths["ref_dir"], "bowtie2_index")
         paths["bowtie2_index_user"] = False
+    from clips4u.aligners import hisat3n_index_name, ngm_index_name
+
+    if cfg.get("CONVERSION") in ("T>C", "G>A"):
+        paths["hisat3n_index"] = os.path.join(paths["ref_dir"], hisat3n_index_name(cfg))
+    paths["ngm_index"] = os.path.join(paths["ref_dir"], ngm_index_name())
     if cfg["star_index_dir"]:
         paths["star_index"] = cfg["star_index_dir"]
         paths["star_index_user"] = True

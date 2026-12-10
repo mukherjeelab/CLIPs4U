@@ -49,12 +49,16 @@ max_mismatches: "" #(OPTIONAL) mismatches per alignment for every aligner; "" = 
 max_multimappers: "" #(OPTIONAL) reads with more best-stratum alignments are discarded; one alignment per read is kept; "" = aligner's own (bowtie -m 10, STAR 1, bowtie2 10)
 allow_indels: "" #(OPTIONAL) gapped alignments (bowtie2, STAR; bowtie cannot); "" = aligner's own (bowtie2: no, STAR: star_map_params)
 soft_clipping: "reject" #(OPTIONAL) "reject" or "hard_clip": soft-clipped alignments (bowtie2 --local, STAR Local) are discarded or converted to hard clips before PARalyzer, which mis-counts conversions in soft-clipped reads. End-to-end alignment (default) never clips.
+conversion_aware: False #(OPTIONAL, experimental, Phase 3.3) bowtie / bowtie2: count CONVERSION mismatches separately and allow max_conversions of them on top of max_mismatches (ngm and hisat3n are always conversion-aware)
+max_conversions: "" #(OPTIONAL) conversions allowed per alignment in conversion-aware mode; "" = bowtie: 3 - max_mismatches, others: 4
 bowtie_index_dir: "" #(OPTIONAL) directory with a bowtie index named "bwt"; default: built automatically in resources_dir
 bowtie_index_params: "" #(OPTIONAL)
 bowtie_map_params: "-v 1 -m 10 --best --strata -S" #(OPTIONAL)
 bowtie2_index_dir: "" #(OPTIONAL) directory with a bowtie2 index named "bt2"; default: built automatically in resources_dir
 bowtie2_index_params: "" #(OPTIONAL)
 bowtie2_map_params: "--end-to-end -N 0 -L 10 -i S,1,0.5 -D 20 -R 3" #(OPTIONAL) seed settings for 15-50 nt reads; -k and the scoring (--score-min/--mp/--np/--rdg/--rfg) are set by the workflow from max_mismatches / max_multimappers / allow_indels
+hisat3n_map_params: "--no-spliced-alignment" #(OPTIONAL) aligner "hisat3n" (experimental, Phase 3.3): HISAT-3N three-letter alignment; --base-change, --no-softclip, -k and scoring are set by the workflow
+ngm_map_params: "--very-sensitive -i 0.6 -R 0.6" #(OPTIONAL) aligner "ngm" (experimental, Phase 3.3): NextGenMap with SLAM-seq scoring, end-to-end; --slam-seq, -e, -n, --strata, -k/--kmer-skip and gap penalties are set by the workflow
 star_index_dir: "" #(OPTIONAL) STAR index directory; default: built automatically in resources_dir
 star_index_params: "" #(OPTIONAL)
 star_map_params: "" #(OPTIONAL)

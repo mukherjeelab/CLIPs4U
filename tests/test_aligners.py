@@ -2,7 +2,8 @@
 
 import pytest
 
-from clips4u.aligners import (bowtie2_params, bowtie_params, option_value, select_args, set_option,
+from clips4u.aligners import (bowtie2_params, bowtie_params, hisat3n_params, ngm_params, option_value, select_args,
+                              set_option,
                               star_params, star_soft_clips)
 from clips4u.config import ConfigError, merge_config, normalize_config
 
@@ -90,3 +91,46 @@ def test_clipping_allowed_only_with_hard_clips(defaults, repo_dir):
 def test_comma_values_are_kept(defaults, repo_dir):
     b2 = bowtie2_params(cfg(defaults, repo_dir, aligner="bowtie2"))
     assert "-i S,1,0.5" in b2 and "--mp 6,6" in b2
+
+
+def test_conversion_aware_bowtie(defaults, repo_dir):
+    c = cfg(defaults, repo_dir, conversion_aware=True)
+    p = bowtie_params(c)
+    assert p.split() == ["-v", "3", "--best", "-S", "-k", "21"] or set(p.split()) == {"-v", "3", "--best", "-S", "-k", "21"}
+    assert "-m" not in p.split() and "--strata" not in p.split()
+    sel = select_args(c)
+    assert "--conversion 'T>C' --max-conversions 2" in sel and "--max-mismatches 1" in sel
+    with pytest.raises(ConfigError, match="at most 3 mismatches"):
+        cfg(defaults, repo_dir, conversion_aware=True, max_conversions=3)
+    assert "--max-conversions 1" in select_args(cfg(defaults, repo_dir, conversion_aware=True, max_mismatches=2))
+
+
+def test_conversion_aware_bowtie2_budget(defaults, repo_dir):
+    c = cfg(defaults, repo_dir, aligner="bowtie2", conversion_aware=True, max_conversions=3)
+    assert "--score-min C,-24,0" in bowtie2_params(c)
+    assert "--conversion 'T>C' --max-conversions 3" in select_args(c)
+
+
+def test_hisat3n_and_ngm_options(defaults, repo_dir):
+    h = cfg(defaults, repo_dir, aligner="hisat-3n")
+    hp = hisat3n_params(h)
+    assert "--base-change T,C" in hp and "--no-softclip" in hp and "--score-min C,-6,0" in hp and "-k 21" in hp
+    assert "--conversion 'T>C' --max-conversions 4" in select_args(h)
+    assert "--base-change G,A" in hisat3n_params(cfg(defaults, repo_dir, aligner="hisat3n", CONVERSION="G>A"))
+    n = cfg(defaults, repo_dir, aligner="nextgenmap")
+    np_ = ngm_params(n)
+    assert "--slam-seq 2" in np_ and " -e" in np_ and "-n 21" in np_ and "--strata" in np_ and "-l" not in np_.split()
+    assert "--conversion 'T>C'" in select_args(n)
+
+
+@pytest.mark.parametrize("kw,msg", [
+    ({"aligner": "ngm", "CONVERSION": "G>A"}, "only T>C"),
+    ({"aligner": "ngm", "ngm_map_params": "-l"}, "-l"),
+    ({"aligner": "ngm", "ngm_map_params": "--local"}, "--local"),
+    ({"aligner": "hisat3n", "hisat3n_map_params": "--sp 1,0"}, "--sp"),
+    ({"aligner": "hisat3n", "hisat3n_map_params": "--base-change C,T"}, "--base-change"),
+    ({"aligner": "star", "conversion_aware": True}, "not available for STAR"),
+])
+def test_phase33_invalid_settings(defaults, repo_dir, kw, msg):
+    with pytest.raises(ConfigError, match=msg):
+        cfg(defaults, repo_dir, **kw)

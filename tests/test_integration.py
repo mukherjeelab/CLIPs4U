@@ -187,6 +187,34 @@ def test_bowtie2_local_only_with_hard_clips(tmp_path):
     assert _events(work) <= _events(e2e["work"])
 
 
+@pytest.mark.parametrize("kw,tools", [
+    ({"aligner": "hisat3n"}, ("hisat-3n", "hisat-3n-build")),
+    ({"aligner": "ngm"}, ("ngm",)),
+    ({"conversion_aware": True}, ("bowtie", "bowtie-build")),
+    ({"aligner": "bowtie2", "conversion_aware": True}, ("bowtie2", "bowtie2-build")),
+])
+def test_conversion_aware_alignment_end_to_end(tmp_path, kw, tools):
+    """Phase 3.3 approaches run through PARalyzer; no soft clips reach it; at least as many reads and
+    conversion events as the plain bowtie -v 1 run (synthetic reads carry up to several T>C)."""
+    if not have_tools(*CORE_TOOLS, *tools):
+        pytest.skip(f"{tools} not on PATH")
+    info = make_project(str(tmp_path / "x"), samples=("siteA",))
+    cfg = yaml.safe_load(open(info["config"]))
+    cfg.update(kw)
+    yaml.safe_dump(cfg, open(info["config"], "w"))
+    res = run(info["work"], info["config"], targets_for(info["fastqs"]))
+    assert res.returncode == 0, res.stderr[-5000:]
+    check_outputs(info, info["work"])
+    st = dict(line.rstrip("\n").split("\t") for line in open(os.path.join(info["work"], "logs", "align_select",
+                                                                          "siteA.tsv")))
+    assert int(st["aligned"]) > 0 and int(st["rejected_soft_clip"]) == 0
+    bam = pysam.AlignmentFile(os.path.join(info["work"], "PARalyzer", "siteA_PARalyzer_Utilized.bam"))
+    assert all("S" not in r.cigarstring for r in bam)
+    base = make_project(str(tmp_path / "base"), samples=("siteA",))
+    assert run(base["work"], base["config"], targets_for(base["fastqs"])).returncode == 0
+    assert _events(info["work"]) >= _events(base["work"])
+
+
 @pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie", "STAR"), reason="STAR not on PATH")
 def test_repeat_removal_with_rebuilt_library(tmp_path):
     """rem_rep: the filter library is built from the configured sources and indexed with STAR;

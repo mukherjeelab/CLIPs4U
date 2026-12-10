@@ -1,4 +1,5 @@
-from clips4u.aligners import bowtie2_params, bowtie_params, select_args, star_params
+from clips4u.aligners import (bowtie2_params, bowtie_params, conversion_aware, hisat3n_params, ngm_params,
+                              select_args, star_params)
 
 SELECT_SCRIPT = os.path.join(workflow.basedir, "scripts", "select_alignments.py")
 
@@ -59,6 +60,86 @@ elif P["aligner"] == "bowtie2":
         shell:
             """
             bowtie2 {params.extra} -p {threads} -x {params.index} -U {input.reads} 2> {log.err_log} \
+                | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
+                | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
+            """
+
+elif P["aligner"] == "hisat3n":
+
+    rule genome_alignment_hisat3n:
+        # experimental (Phase 3.3c): three-letter alignment, never soft-clips (--no-softclip)
+        input:
+            reads=reads_for_alignment,
+            index=hisat3n_index_input,
+        output:
+            sam=temp("ali/{sample}.aligned.mapped.sorted.sam"),
+        params:
+            index=os.path.join(REF.get("hisat3n_index", ""), "h3n"),
+            extra=hisat3n_params(P),
+            select=select_args(P),
+            script=SELECT_SCRIPT,
+        threads: THREADS
+        log:
+            err_log="logs/hisat3n_ali/{sample}.err",
+            out_log="logs/hisat3n_ali/{sample}.log",
+            select="logs/align_select/{sample}.tsv",
+        shell:
+            """
+            hisat-3n {params.extra} -p {threads} -x {params.index} -U {input.reads} 2> {log.err_log} \
+                | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
+                | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
+            """
+
+elif P["aligner"] == "ngm":
+
+    rule genome_alignment_ngm:
+        # experimental (Phase 3.3b): NextGenMap with SLAM-seq (T>C) scoring, end-to-end
+        input:
+            reads=reads_for_alignment,
+            index=ngm_index_input,
+            fasta=REF["ref_fasta"],
+        output:
+            sam=temp("ali/{sample}.aligned.mapped.sorted.sam"),
+            raw=temp("ali/{sample}.ngm.sam"),
+        params:
+            extra=ngm_params(P),
+            select=select_args(P),
+            script=SELECT_SCRIPT,
+        threads: THREADS
+        log:
+            err_log="logs/ngm_ali/{sample}.err",
+            out_log="logs/ngm_ali/{sample}.log",
+            select="logs/align_select/{sample}.tsv",
+        shell:
+            """
+            ngm {params.extra} -t {threads} --no-progress -r {input.fasta} -q {input.reads} -o {output.raw} > {log.err_log} 2>&1
+            python {params.script} {params.select} --input {output.raw} --stats {log.select} 2> {log.out_log} \
+                | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
+            """
+
+elif conversion_aware(P):
+
+    rule genome_alignment_bowtie:
+        # experimental (Phase 3.3a): all alignments with up to max_mismatches + max_conversions
+        # mismatches, conversions counted separately by the selection step
+        input:
+            reads=reads_for_alignment,
+            index=bowtie_index_input,
+        output:
+            sam=temp("ali/{sample}.aligned.mapped.sorted.sam"),
+        params:
+            index=os.path.join(REF["bowtie_index"], "bwt"),
+            extra=bowtie_params(P),
+            select=select_args(P),
+            script=SELECT_SCRIPT,
+        threads: THREADS
+        log:
+            out_log="logs/bowtie_ali/{sample}.log",
+            err_log="logs/bowtie_ali/{sample}.err",
+            select="logs/align_select/{sample}.tsv",
+        shell:
+            """
+            bowtie {params.extra} -p {threads} -x {params.index} -f {input.reads} 2> {log.err_log} \
                 | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """

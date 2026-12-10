@@ -338,3 +338,18 @@ def test_soft_clipping_aligner_settings_stop_the_run(project):
     work, make_config = project
     res = snakemake(work, configfile=make_config(aligner="bowtie2", bowtie2_map_params="--local"))
     assert res.returncode != 0 and "soft-clips read ends" in (res.stderr + res.stdout)
+
+
+@pytest.mark.parametrize("kw,align_rule,index_rule,cmd", [
+    ({"aligner": "hisat3n"}, "genome_alignment_hisat3n", "hisat3n_index", "hisat-3n --no-spliced-alignment --base-change T,C --no-softclip"),
+    ({"aligner": "ngm"}, "genome_alignment_ngm", "ngm_index", "--slam-seq 2 -e -n 21 --strata"),
+    ({"conversion_aware": True}, "genome_alignment_bowtie", "bowtie_index", "--conversion 'T>C' --max-conversions 2"),
+])
+def test_conversion_aware_dags(project, kw, align_rule, index_rule, cmd):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(**kw))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get(align_rule) == 2 and counts.get(index_rule) == 1, counts
+    assert cmd in res.stdout
+    assert "select_alignments.py" in res.stdout

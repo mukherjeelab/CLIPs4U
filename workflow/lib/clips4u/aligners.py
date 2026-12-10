@@ -1,31 +1,56 @@
-"""Aligner command lines from the common alignment settings (Phase 3.1 / 3.2).
+"""Aligner command lines from the common alignment settings (Phase 3).
 
 Common settings (config):
-  max_mismatches    mismatches per alignment (bowtie -v, bowtie2 via selection, STAR outFilterMismatchNmax)
-  max_multimappers  best-stratum alignments a read may have (bowtie -m, bowtie2 via selection,
-                    STAR outFilterMultimapNmax; one alignment per read is reported)
+  max_mismatches    mismatches per alignment (conversion-aware: non-conversion mismatches)
+  max_multimappers  best-stratum alignments a read may have; one alignment per read is reported
   allow_indels      gapped alignments (bowtie: never possible)
   soft_clipping     reject | hard_clip - what happens to soft-clipped alignments (bowtie2 --local,
                     STAR Local / Extend5pOfRead1). PARalyzer 1.5 mis-counts conversions in soft-clipped
                     reads, so they never reach it: they are rejected or converted to hard clips.
+  conversion_aware  count conversions (CONVERSION, in read orientation) separately from other
+                    mismatches; up to max_conversions are allowed on top of max_mismatches (Phase 3.3)
+  max_conversions   default: bowtie 3 - max_mismatches (bowtie allows at most -v 3), otherwise 4
 
-``None`` (empty in the config) keeps the aligner's own parameters (``bowtie_map_params``,
-``star_map_params``) unchanged - the behaviour before Phase 3. bowtie2 has no such legacy:
-its defaults are 1 mismatch, 10 multimappers, no gaps (= bowtie ``-v 1 -m 10 --best --strata``).
+Aligners:
+  bowtie   ``-v N -m M --best --strata`` (legacy). Conversion-aware: ``-v N+K -k 2M+1 --best`` and the
+           selection step (approach 3.3a)
+  bowtie2  ``-k 2M+1`` with a constant score threshold + selection step (3.1); conversion-aware: the
+           threshold covers N+K mismatches
+  star     own filters; output checked for soft clips / gaps only
+  ngm      NextGenMap with SLAM-seq scoring (T>C cheap, other mismatches full penalty), end-to-end
+           (approach 3.3b); always conversion-aware, T>C only
+  hisat3n  HISAT-3N three-letter alignment (``--base-change T,C`` / ``G,A``), ``--no-softclip``
+           (approach 3.3c); always conversion-aware
+
+``None`` (empty in the config) keeps ``bowtie_map_params`` / ``star_map_params`` unchanged - the
+behaviour before Phase 3. The other aligners have no legacy: 1 mismatch, 10 multimappers, no gaps.
 """
 
 from __future__ import annotations
 
 from typing import Any, Mapping
 
-BOWTIE2_DEFAULT_MISMATCHES = 1
-BOWTIE2_DEFAULT_MULTIMAPPERS = 10
-#: bowtie2 mismatch penalty used with the constant score threshold (FASTA input: maximum quality)
-BOWTIE2_MM_PENALTY = 6
-#: options the workflow sets itself (alignment count / scoring) - not allowed in bowtie2_map_params
-BOWTIE2_RESERVED = ("-k", "-a", "--all", "-M", "--score-min", "--mp", "--np", "--rdg", "--rfg", "-f", "-q",
-                    "-U", "-x", "-S", "-p", "--threads", "--un", "--al")
+DEFAULT_MISMATCHES = 1
+DEFAULT_MULTIMAPPERS = 10
+DEFAULT_CONVERSIONS = 4
+#: mismatch penalty used with constant score thresholds (FASTA input: maximum quality)
+MM_PENALTY = 6
+BOWTIE_MAX_V = 3
+#: aligners whose output always goes through the selection step
+SELECTING = ("bowtie2", "ngm", "hisat3n")
+#: aligners that always count conversions separately
+ALWAYS_CONVERSION_AWARE = ("ngm", "hisat3n")
+COMMON_RESERVED = ("-k", "-f", "-q", "-U", "-x", "-S", "-p", "--threads", "--un", "--al")
+BOWTIE2_RESERVED = COMMON_RESERVED + ("-a", "--all", "-M", "--score-min", "--mp", "--np", "--rdg", "--rfg")
+HISAT3N_RESERVED = BOWTIE2_RESERVED + ("--base-change", "--no-softclip", "--sp")
+NGM_RESERVED = ("-r", "--reference", "-q", "--qry", "-o", "--output", "-n", "--topn", "--strata", "-t",
+                "--threads", "--slam-seq", "--bs-mapping", "-l", "--local", "-e", "--end-to-end",
+                "--gap-read-penalty", "--gap-ref-penalty", "-k", "--kmer", "--kmer-skip")
 STAR_LOCAL_ENDS = ("Local", "Extend5pOfRead1", "Extend5pOfReads12")
+BOWTIE2_LOCAL = ("--local", "--very-sensitive-local", "--sensitive-local", "--fast-local", "--very-fast-local")
+HISAT3N_BASE_CHANGE = {"T>C": "T,C", "G>A": "G,A"}
+#: NextGenMap k-mer settings for 15-50 nt reads (index files depend on them)
+NGM_KMER, NGM_KMER_SKIP = 10, 0
 
 
 def tokens(params: str) -> list:
@@ -66,11 +91,63 @@ def set_option(params: str, name: str, value) -> str:
     return " ".join(out)
 
 
+def drop_option(params: str, name: str, takes_value: bool = False) -> str:
+    toks = tokens(params)
+    out, i = [], 0
+    while i < len(toks):
+        if toks[i] == name:
+            i += 2 if takes_value else 1
+            continue
+        out.append(toks[i])
+        i += 1
+    return " ".join(out)
+
+
+def conversion_aware(cfg: Mapping[str, Any]) -> bool:
+    return cfg["aligner"] in ALWAYS_CONVERSION_AWARE or bool(cfg.get("conversion_aware"))
+
+
+def settings(cfg: Mapping[str, Any]) -> dict:
+    """Effective limits of the selection step (and of the aligners that use it)."""
+    aligner = cfg["aligner"]
+    mm = cfg.get("max_mismatches")
+    mult = cfg.get("max_multimappers")
+    if aligner == "bowtie":  # legacy defaults are in bowtie_map_params
+        mm = int(option_value(cfg["bowtie_map_params"], ("-v",)) or DEFAULT_MISMATCHES) if mm is None else mm
+        mult = int(option_value(cfg["bowtie_map_params"], ("-m",)) or DEFAULT_MULTIMAPPERS) if mult is None else mult
+    mm = DEFAULT_MISMATCHES if mm is None else mm
+    mult = DEFAULT_MULTIMAPPERS if mult is None else mult
+    conv = cfg.get("max_conversions")
+    aware = conversion_aware(cfg)
+    if conv is None:
+        conv = max(0, BOWTIE_MAX_V - mm) if aligner == "bowtie" else DEFAULT_CONVERSIONS
+    return {"max_mismatches": mm, "max_multimappers": mult, "max_conversions": conv if aware else 0,
+            "conversion_aware": aware,
+            # one more than allowed tells "too many"; the slack keeps reads whose best stratum is
+            # small but which also have worse hits
+            "report_limit": 2 * mult + 1,
+            "allow_indels": bool(cfg.get("allow_indels"))}
+
+
+def _gaps_off(opts: list, s: dict):
+    if not s["allow_indels"]:
+        opts.append("--rdg 1000,1000 --rfg 1000,1000")
+
+
 # --- bowtie (1) -------------------------------------------------------------------------------
 
 def bowtie_params(cfg: Mapping[str, Any]) -> str:
-    """bowtie_map_params with -v / -m replaced by the common settings when these are set."""
+    """bowtie_map_params with -v / -m replaced by the common settings when these are set;
+    conversion-aware: all alignments with up to N+K mismatches (-k), selection afterwards."""
     params = " ".join(tokens(cfg["bowtie_map_params"]))
+    if conversion_aware(cfg):
+        s = settings(cfg)
+        params = drop_option(drop_option(params, "-m", True), "--strata")
+        params = set_option(params, "-v", s["max_mismatches"] + s["max_conversions"])
+        params = set_option(params, "-k", s["report_limit"])
+        if "--best" not in tokens(params):
+            params += " --best"
+        return params
     if cfg.get("max_mismatches") is not None:
         params = set_option(params, "-v", cfg["max_mismatches"])
     if cfg.get("max_multimappers") is not None:
@@ -81,36 +158,55 @@ def bowtie_params(cfg: Mapping[str, Any]) -> str:
 # --- bowtie2 ----------------------------------------------------------------------------------
 
 def bowtie2_local(cfg: Mapping[str, Any]) -> bool:
-    return has_option(cfg.get("bowtie2_map_params", ""), ("--local", "--very-sensitive-local",
-                                                         "--sensitive-local", "--fast-local",
-                                                         "--very-fast-local"))
-
-
-def bowtie2_settings(cfg: Mapping[str, Any]) -> dict:
-    mm = cfg.get("max_mismatches")
-    mult = cfg.get("max_multimappers")
-    mm = BOWTIE2_DEFAULT_MISMATCHES if mm is None else mm
-    mult = BOWTIE2_DEFAULT_MULTIMAPPERS if mult is None else mult
-    # one more than allowed tells "too many"; the extra slack keeps reads whose best stratum is
-    # small but which also have worse hits
-    report_limit = 2 * mult + 1
-    return {"max_mismatches": mm, "max_multimappers": mult, "report_limit": report_limit,
-            "allow_indels": bool(cfg.get("allow_indels"))}
+    return has_option(cfg.get("bowtie2_map_params", ""), BOWTIE2_LOCAL)
 
 
 def bowtie2_params(cfg: Mapping[str, Any]) -> str:
     """Full bowtie2 option string (without -x / -U / -p)."""
-    s = bowtie2_settings(cfg)
+    s = settings(cfg)
     user = " ".join(tokens(cfg["bowtie2_map_params"]))
     # unaligned reads stay in the output: the selection step counts them for the report
     opts = [f"-k {s['report_limit']}", "-f"]
     if not bowtie2_local(cfg):
-        # constant threshold: max_mismatches x mismatch penalty, independent of the read length
-        pen = BOWTIE2_MM_PENALTY
-        opts.append(f"--mp {pen},{pen} --np {pen} --score-min C,-{pen * s['max_mismatches']},0")
-        if not s["allow_indels"]:
-            opts.append("--rdg 1000,1000 --rfg 1000,1000")
+        # constant threshold: (mismatches + conversions) x mismatch penalty, independent of read length
+        budget = s["max_mismatches"] + s["max_conversions"]
+        opts.append(f"--mp {MM_PENALTY},{MM_PENALTY} --np {MM_PENALTY} --score-min C,-{MM_PENALTY * budget},0")
+        _gaps_off(opts, s)
     return " ".join([user] + opts).strip()
+
+
+# --- HISAT-3N ---------------------------------------------------------------------------------
+
+def hisat3n_params(cfg: Mapping[str, Any]) -> str:
+    """HISAT-3N options: conversions are free in the 3-letter alignment, the threshold covers the
+    other mismatches; never soft clips."""
+    s = settings(cfg)
+    user = " ".join(tokens(cfg["hisat3n_map_params"]))
+    opts = [f"--base-change {HISAT3N_BASE_CHANGE[cfg['CONVERSION']]}", "--no-softclip", f"-k {s['report_limit']}",
+            "-f", f"--mp {MM_PENALTY},{MM_PENALTY} --np {MM_PENALTY} --score-min C,-{MM_PENALTY * s['max_mismatches']},0"]
+    _gaps_off(opts, s)
+    return " ".join([user] + opts).strip()
+
+
+def hisat3n_index_name(cfg: Mapping[str, Any]) -> str:
+    return "hisat3n_" + HISAT3N_BASE_CHANGE[cfg["CONVERSION"]].replace(",", "") + "_index"
+
+
+# --- NextGenMap -------------------------------------------------------------------------------
+
+def ngm_params(cfg: Mapping[str, Any]) -> str:
+    """NextGenMap options (without -r / -q / -o / -t): SLAM-seq scoring, end-to-end, top-n hits."""
+    s = settings(cfg)
+    user = " ".join(tokens(cfg["ngm_map_params"]))
+    opts = ["--slam-seq 2", "-e", f"-n {s['report_limit']}", "--strata", f"-k {NGM_KMER}",
+            f"--kmer-skip {NGM_KMER_SKIP}"]
+    if not s["allow_indels"]:
+        opts.append("--gap-read-penalty 100 --gap-ref-penalty 100")
+    return " ".join([user] + opts).strip()
+
+
+def ngm_index_name() -> str:
+    return f"ngm_k{NGM_KMER}_s{NGM_KMER_SKIP}_index"
 
 
 # --- STAR -------------------------------------------------------------------------------------
@@ -144,38 +240,61 @@ def star_params(cfg: Mapping[str, Any]) -> str:
 
 # --- selection step ---------------------------------------------------------------------------
 
-def select_args(cfg: Mapping[str, Any], aligner: str) -> str:
-    """Arguments of ``select_alignments.py`` for an aligner (bowtie2: full selection; STAR: only the
-    soft-clip / gap checks - STAR applies mismatch and multimapper limits itself)."""
+def uses_selection(cfg: Mapping[str, Any]) -> bool:
+    return cfg["aligner"] in SELECTING or cfg["aligner"] == "star" or (
+        cfg["aligner"] == "bowtie" and conversion_aware(cfg))
+
+
+def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
+    """Arguments of ``select_alignments.py`` (STAR: only the soft-clip / gap checks - STAR applies the
+    mismatch and multimapper limits itself)."""
+    aligner = aligner or cfg["aligner"]
     min_len = cfg.get("MINIMUM_READ_LENGTH") or 15
     common = f"--soft-clips {cfg['soft_clipping']} --min-aligned-length {min_len}"
-    if aligner == "bowtie2":
-        s = bowtie2_settings(cfg)
-        args = (f"--max-mismatches {s['max_mismatches']} --max-multimappers {s['max_multimappers']} "
-                f"--report-limit {s['report_limit']} {common}")
-        return args + (" --allow-indels" if s["allow_indels"] else "")
     if aligner == "star":
         args = f"--max-mismatches 1000000 --max-multimappers 1000000 {common}"
         return args + ("" if cfg.get("allow_indels") is False else " --allow-indels")
-    raise ValueError(f"no selection step for aligner {aligner!r}")
+    s = settings({**cfg, "aligner": aligner})
+    args = (f"--max-mismatches {s['max_mismatches']} --max-multimappers {s['max_multimappers']} "
+            f"--report-limit {s['report_limit']} {common}")
+    if s["conversion_aware"]:
+        # quoted: "T>C" would otherwise be a shell redirection
+        args += f" --conversion '{cfg['CONVERSION']}' --max-conversions {s['max_conversions']}"
+    return args + (" --allow-indels" if s["allow_indels"] else "")
+
+
+def _reserved(params: str, reserved) -> list:
+    return [t for t in reserved if has_option(params, (t,))]
 
 
 def check(cfg: Mapping[str, Any]) -> list:
     """Configuration errors of the alignment settings (empty list: fine)."""
     errors = []
-    if cfg["aligner"] == "bowtie2":
-        used = [t for t in BOWTIE2_RESERVED if has_option(cfg["bowtie2_map_params"], (t,))]
-        if used:
-            errors.append(f"bowtie2_map_params must not contain {', '.join(used)} (set by the workflow from "
-                          "max_mismatches / max_multimappers / allow_indels)")
-        if bowtie2_local(cfg) and cfg["soft_clipping"] != "hard_clip":
-            errors.append("bowtie2 local alignment soft-clips read ends; PARalyzer mis-counts conversions in "
-                          "soft-clipped reads. Use end-to-end alignment (recommended) or set "
-                          "soft_clipping: hard_clip")
-    if cfg["aligner"] == "star" and star_soft_clips(cfg["star_map_params"]) and cfg["soft_clipping"] != "hard_clip":
+    aligner = cfg["aligner"]
+    clip_hint = ("PARalyzer mis-counts conversions in soft-clipped reads. Use end-to-end alignment "
+                 "(recommended) or set soft_clipping: hard_clip")
+    for name, key, reserved in (("bowtie2", "bowtie2_map_params", BOWTIE2_RESERVED),
+                                ("hisat3n", "hisat3n_map_params", HISAT3N_RESERVED),
+                                ("ngm", "ngm_map_params", NGM_RESERVED)):
+        if aligner == name:
+            used = _reserved(cfg.get(key, ""), reserved)
+            if used:
+                errors.append(f"{key} must not contain {', '.join(used)} (set by the workflow from "
+                              "max_mismatches / max_multimappers / allow_indels / CONVERSION)")
+    if aligner == "bowtie2" and bowtie2_local(cfg) and cfg["soft_clipping"] != "hard_clip":
+        errors.append("bowtie2 local alignment soft-clips read ends; " + clip_hint)
+    if aligner == "star" and star_soft_clips(cfg["star_map_params"]) and cfg["soft_clipping"] != "hard_clip":
         errors.append("star_map_params allow soft clipping (--alignEndsType missing, Local or Extend5p...); "
-                      "PARalyzer mis-counts conversions in soft-clipped reads. Add --alignEndsType EndToEnd "
-                      "(recommended) or set soft_clipping: hard_clip")
-    if cfg["aligner"] == "bowtie" and cfg.get("allow_indels"):
-        errors.append("allow_indels: bowtie (1) cannot align with gaps; use bowtie2 or STAR")
+                      + clip_hint)
+    if aligner == "bowtie" and cfg.get("allow_indels"):
+        errors.append("allow_indels: bowtie (1) cannot align with gaps; use bowtie2, hisat3n or STAR")
+    if aligner == "star" and cfg.get("conversion_aware"):
+        errors.append("conversion_aware is not available for STAR (use bowtie, bowtie2, ngm or hisat3n)")
+    if aligner == "ngm" and cfg.get("CONVERSION", "T>C") != "T>C":
+        errors.append("NextGenMap SLAM-seq scoring supports only T>C conversions")
+    if aligner == "bowtie" and conversion_aware(cfg):
+        s = settings(cfg)
+        if s["max_mismatches"] + s["max_conversions"] > BOWTIE_MAX_V:
+            errors.append(f"bowtie allows at most {BOWTIE_MAX_V} mismatches: max_mismatches + max_conversions "
+                          f"= {s['max_mismatches'] + s['max_conversions']}")
     return errors

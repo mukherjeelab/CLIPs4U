@@ -6,6 +6,7 @@
 # outputs live in ``resources_dir`` (default: <CLIPs4U>/resources, git-ignored)
 # and are shared between projects.
 
+from clips4u.aligners import HISAT3N_BASE_CHANGE, NGM_KMER, NGM_KMER_SKIP
 from clips4u.genome import merge_cli_params
 
 # indexes ignore the FASTA timestamp (ancient); a changed reference content gets a new directory
@@ -139,6 +140,46 @@ if not REF["bowtie2_index_user"]:
             "bowtie2-build --threads {threads} {params.extra} -f {input.fasta} {params.prefix} > {log} 2>&1"
 
 
+if P["aligner"] == "hisat3n":
+
+    rule hisat3n_index:
+        input:
+            fasta=ancient(REF["ref_fasta"]),
+        output:
+            touch(os.path.join(REF["hisat3n_index"], "index.done")),
+        params:
+            prefix=os.path.join(REF["hisat3n_index"], "h3n"),
+            base_change=HISAT3N_BASE_CHANGE[P["CONVERSION"]],
+        threads: THREADS
+        log:
+            os.path.join(REF["ref_dir"], "logs", "hisat3n_index.log"),
+        shell:
+            "hisat-3n-build --base-change {params.base_change} -p {threads} {input.fasta} {params.prefix} > {log} 2>&1"
+
+
+if P["aligner"] == "ngm":
+
+    rule ngm_index:
+        # NextGenMap writes its index next to the FASTA on the first run; built once here so that
+        # parallel samples do not race to create it
+        input:
+            fasta=ancient(REF["ref_fasta"]),
+        output:
+            touch(os.path.join(REF["ngm_index"], "index.done")),
+        params:
+            kmer=f"-k {NGM_KMER} --kmer-skip {NGM_KMER_SKIP}",
+            dummy=os.path.join(REF["ngm_index"], "dummy.fa"),
+        threads: THREADS
+        log:
+            os.path.join(REF["ref_dir"], "logs", "ngm_index.log"),
+        shell:
+            """
+            mkdir -p $(dirname {params.dummy})
+            printf '>d\nACGTACGTACGTACGTACGT\n' > {params.dummy}
+            ngm {params.kmer} -t {threads} --no-progress -r {input.fasta} -q {params.dummy} -o /dev/null > {log} 2>&1
+            """
+
+
 if not REF["star_index_user"]:
 
     rule star_index:
@@ -171,6 +212,14 @@ def bowtie_index_input(wildcards):
 
 def bowtie2_index_input(wildcards):
     return [] if REF["bowtie2_index_user"] else [os.path.join(REF["bowtie2_index"], "index.done")]
+
+
+def hisat3n_index_input(wildcards):
+    return [os.path.join(REF["hisat3n_index"], "index.done")]
+
+
+def ngm_index_input(wildcards):
+    return [os.path.join(REF["ngm_index"], "index.done")]
 
 
 def star_index_input(wildcards):

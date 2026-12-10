@@ -18,6 +18,8 @@ ALIGNERS = {
     "bowtie": "bowtie", "b": "bowtie", "bt": "bowtie", "bowtie1": "bowtie",
     "star": "star", "s": "star",
     "bowtie2": "bowtie2", "bt2": "bowtie2", "b2": "bowtie2",
+    "ngm": "ngm", "nextgenmap": "ngm",
+    "hisat3n": "hisat3n", "hisat-3n": "hisat3n", "h3n": "hisat3n",
 }
 SOFT_CLIP_POLICIES = ("reject", "hard_clip")
 CONVERSIONS = ("T>C", "G>A")
@@ -27,7 +29,7 @@ ORGANISMS = ("hs", "mm")
 DEFAULT_GENOME_VERSION = {"hs": "50", "mm": "M39"}
 FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
 BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates", "extended_reference", "mask_conversions",
-             "discard_small_rna", "motif_exclude_small_rna")
+             "discard_small_rna", "motif_exclude_small_rna", "conversion_aware")
 STRING_KEYS = (
     "cutadapt_params1", "cutadapt_params2", "star_rem_reps_params",
     "bowtie_index_params", "bowtie_map_params", "star_index_params",
@@ -38,6 +40,7 @@ STRING_KEYS = (
     "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
     "snp_source", "snp_vcf", "mask_bed", "modification_source",
     "bowtie2_index_dir", "bowtie2_index_params", "bowtie2_map_params", "soft_clipping",
+    "hisat3n_map_params", "ngm_map_params",
 )
 
 
@@ -150,11 +153,12 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     # aligner
     aligner = _as_str(out.get("aligner")).strip().lower() or "bowtie"
     if aligner not in ALIGNERS:
-        raise ConfigError(f"Unknown aligner {cfg.get('aligner')!r}; use 'bowtie', 'bowtie2' or 'star'")
+        raise ConfigError(f"Unknown aligner {cfg.get('aligner')!r}; use 'bowtie', 'bowtie2', 'star', 'ngm' or "
+                          "'hisat3n'")
     out["aligner"] = ALIGNERS[aligner]
 
     # common alignment settings (empty: keep the aligner's own parameters, see clips4u.aligners)
-    for key, low in (("max_mismatches", 0), ("max_multimappers", 1)):
+    for key, low in (("max_mismatches", 0), ("max_multimappers", 1), ("max_conversions", 0)):
         value = cfg.get(key)
         if value in EMPTY:
             out[key] = None
@@ -170,11 +174,6 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     if clip not in SOFT_CLIP_POLICIES:
         raise ConfigError(f"soft_clipping must be one of {SOFT_CLIP_POLICIES}, got {clip!r}")
     out["soft_clipping"] = clip
-    from clips4u.aligners import check as check_alignment
-
-    errors = check_alignment(out)
-    if errors:
-        raise ConfigError("; ".join(errors))
 
     # organism / genome
     organism = _as_str(out.get("organism")).strip().lower() or "hs"
@@ -242,6 +241,13 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         if missing and out["mask_conversions"]:
             raise ConfigError(f"{key}: file(s) not found: {', '.join(missing)}")
         out[key] = items
+
+    # alignment settings that depend on several sections (aligner, CONVERSION)
+    from clips4u.aligners import check as check_alignment
+
+    errors = check_alignment(out)
+    if errors:
+        raise ConfigError("; ".join(errors))
 
     # paths with repository defaults
     annotation_dir = os.path.join(repo_dir, "annotation", organism)
