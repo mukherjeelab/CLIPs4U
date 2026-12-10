@@ -37,24 +37,32 @@ Design decisions (agreed):
 * SNP masking: **dbSNP common T/C variants and a user-supplied VCF**.
 * Hard-masking genomic copies vs. aligner tuning: **to be decided by the experiment in Phase 4**.
 
-Tasks:
-0. ☑ Rebuild the repeat filter index (`rep_idx`) from primary sources (Dfam, RefSeq 45S, GTF rRNA genes);
-   bundled tarballs removed (see dev_changes.md, Phase 2.1).
-1. ☐ Rule(s) that build the extended reference for the chosen release: genome + padded contigs →
-   FASTA, `.fai`, **combined 2bit for PARalyzer**, aligner indexes; masking mode configurable
-   (`none` / `full` / `partial`).
-2. ☐ GTF extension for the contigs (gene types `tRNA_mature`, `Mt_tRNA_mature`, `rRNA_45S` with
-   ETS/18S/ITS1/5.8S/ITS2/28S sub-features, …) and ranks in `annot_categories.txt`.
-3. ☐ Mask BED of false-conversion sites: modified nucleotides (MODOMICS for tRNA, RMBase for rRNA),
-   dbSNP / user VCF T/C sites, optional control-library T>C sites. Applied in `add_conv_stats.py`
-   and via a PARalyzer-only 2bit with masked bases set to N (verify PARalyzer behaviour first).
-4. ☐ Optional discarding of small-RNA reads; separate tRNA/rRNA report section.
-5. ☐ Decide how the repeat filter (task 0) and the mature small-RNA contigs interact (contigs keep reads
-   by default; filter remains opt-in).
+Tasks (workplan agreed 2026-12-10):
+* 2.1 ☑ Rebuild the repeat filter index (`rep_idx`) from primary sources (Dfam, RefSeq 45S, GTF rRNA genes);
+  bundled tarballs removed (see dev_changes.md, Phase 2.1).
+* 2.2 ☑ PARalyzer behaviour probes (`tests/test_paralyzer_behaviour.py`): conversions come from the MD tag,
+  N in the 2bit is ignored, contig-end clusters need no padding, soft clips are mis-counted.
+* 2.3 ☐ Extended reference per `<genome_id>` + contig set + masking mode: mature nuclear tRNAs (GtRNAdb
+  high confidence, introns removed, +CCA, His G-1, identical sequences merged), mt-tRNAs (+CCA), 45S
+  (NR_046235.3 / NR_046233.2), canonical 5S/snRNA/7SL/Y/7SK/vault/RPPH1/RMRP; no N padding.
+  Genomic copies: `none` / `full` (gene ± flank → N) / `partial` (mature body → N; leader, trailer, intron kept).
+  Combined FASTA, `.fai`, 2bit, bowtie/STAR indexes, contig manifest. Config: `extended_reference`,
+  `extra_contigs`, `genomic_copy_masking`.
+* 2.4 ☐ GTF extension for the contigs (`tRNA_mature`, `Mt_tRNA_mature`, `rRNA_45S` with
+  5'ETS/18S/ITS1/5.8S/ITS2/28S/3'ETS), ranks, isotype/anticodon labels.
+* 2.5 ☐ Mask of false-conversion sites (MODOMICS for tRNA, RMBase v3 for rRNA, dbSNP common T/C SNVs
+  MAF ≥ 1 %, user VCF, optional control library). Because PARalyzer reads conversions from MD, masking is
+  done (a) by reverting masked conversions in the SAM before PARalyzer and/or (b) in `add_conv_stats.py`.
+* 2.6 ☐ `discard_small_rna` (default false); tRNA/rRNA report section; motifs on non-tRNA/rRNA clusters.
+* 2.7 ☐ Repeat filter vs. contigs: contigs keep reads by default; warn when `rem_rep` would remove them.
+* 2.8 ☐ Validation: ZFP36 regression and a La/SSB (SRR5312298) run with every masking mode.
+
+Defaults chosen: `extended_reference` off until Phase 4; dbSNP MAF ≥ 1 %; MODOMICS positions transferred
+to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S unit (not the full rDNA repeat).
 
 ## Phase 3 – Aligner options ☐
-1. ☐ bowtie2 as a third aligner: `--end-to-end` first; test PARalyzer with soft-clipped CIGARs before
-   allowing `--local` (could help with CCA ends / non-templated U tails).
+1. ☐ bowtie2 as a third aligner: `--end-to-end` first. `--local` only with soft clips converted to hard
+   clips (+ MD recomputed) before PARalyzer – Phase 2.2 showed soft clips are mis-counted.
 2. ☐ Aligner settings exposed consistently (mismatches, multimappers) for bowtie / bowtie2 / STAR.
 3. ☐ Conversion-aware option (allow extra T>C mismatches; evaluate HISAT-3N-like approach).
 

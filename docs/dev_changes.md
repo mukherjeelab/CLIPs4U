@@ -246,6 +246,18 @@ multi-exon transcripts, STAR parameters, CLI, source resolution), dry-run tests 
 human / mouse, overrides, user index), integration test with a synthetic repeat family and 45S that are
 absent from the genome (≥ 90 % of their distinct reads land in the repeat BAM, binding sites still recovered).
 
+### 2.2 How PARalyzer 1.5 actually reads alignments (probe, `tests/test_paralyzer_behaviour.py`)
+Synthetic genome + contig, reads aligned with bowtie, PARalyzer run on variants of the same SAM/2bit:
+
+| probe | result | consequence |
+|---|---|---|
+| MD tags removed | **no clusters at all** | conversions are read from `MD`; every aligner path must emit MD (bowtie, STAR `--outSAMattributes All`, bowtie2 do) |
+| converted T set to N in the 2bit (N block) | identical clusters and counts; sequence still shows T | masking via the PARalyzer 2bit is impossible → mask by editing alignments or in the statistics |
+| soft-masked (lower-case) 2bit | identical | – |
+| cluster ending at the last base of a 73 nt contig, padding 0/10/30/100 N | called identically for every padding; with padding the first reported base becomes `N` | contigs need no N padding |
+| 3 nt soft clip + recomputed MD | conversion events 32 → 12 at that site | soft clips are mis-counted |
+| same as hard clip | full count | bowtie2 `--local` must be hard-clipped before PARalyzer (Phase 3) |
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

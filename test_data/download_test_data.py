@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""Download the ZFP36 PAR-CLIP test dataset (Mukherjee et al. 2014, Genome Biology).
+"""Download the PAR-CLIP test datasets (default: ZFP36, Mukherjee et al. 2014, Genome Biology).
 
 GEO GSE53185 / GSM1286117 / SRA SRR1046759, 6,361,864 single-end 36 nt reads
 (Illumina Genome Analyzer II), fetched from ENA and checked against ENA's MD5.
 
     python test_data/download_test_data.py            # -> test_data/ZFP36.fq.gz
+    python test_data/download_test_data.py --dataset SSB_T1 --outdir /big/disk   # La/SSB, ~6 GB
 
 Replaces the git-lfs copy of the file, which cannot be downloaded because Git
 LFS is disabled for the GitHub repository.
@@ -24,6 +25,17 @@ DATASETS = {
         "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR104/009/SRR1046759/SRR1046759.fastq.gz",
         "md5": "994a564cc8d1043912dc9b2a43f481bb",
         "filename": "ZFP36.fq.gz",
+    },
+    # La/SSB PAR-CLIP, Gogakos et al. 2017 (Cell Rep), GEO GSE95683, 51 nt single-end
+    "SSB_T1": {
+        "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR531/008/SRR5312298/SRR5312298.fastq.gz",
+        "md5": "072114cff3049b203f82fec3a0a6ed66",
+        "filename": "SSB_T1.fq.gz",  # RNase T1, 191,887,620 reads
+    },
+    "SSB_A": {
+        "url": "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR531/009/SRR5312299/SRR5312299.fastq.gz",
+        "md5": "4dfe331987842978c997d65c02a6853c",
+        "filename": "SSB_A.fq.gz",  # RNase A, 165,986,806 reads
     },
 }
 
