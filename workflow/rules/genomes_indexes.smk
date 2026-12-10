@@ -122,6 +122,23 @@ if not REF["bowtie_index_user"]:
             "bowtie-build --threads {threads} {params.extra} -f {input.fasta} {params.prefix} > {log} 2>&1"
 
 
+if not REF["bowtie2_index_user"]:
+
+    rule bowtie2_index:
+        input:
+            fasta=ancient(REF["ref_fasta"]),
+        output:
+            touch(os.path.join(REF["bowtie2_index"], "index.done")),
+        params:
+            prefix=os.path.join(REF["bowtie2_index"], "bt2"),
+            extra=P["bowtie2_index_params"].replace(",", " "),
+        threads: THREADS
+        log:
+            os.path.join(REF["ref_dir"], "logs", "bowtie2_index.log"),
+        shell:
+            "bowtie2-build --threads {threads} {params.extra} -f {input.fasta} {params.prefix} > {log} 2>&1"
+
+
 if not REF["star_index_user"]:
 
     rule star_index:
@@ -150,6 +167,10 @@ if not REF["star_index_user"]:
 
 def bowtie_index_input(wildcards):
     return [] if REF["bowtie_index_user"] else [os.path.join(REF["bowtie_index"], "index.done")]
+
+
+def bowtie2_index_input(wildcards):
+    return [] if REF["bowtie2_index_user"] else [os.path.join(REF["bowtie2_index"], "index.done")]
 
 
 def star_index_input(wildcards):

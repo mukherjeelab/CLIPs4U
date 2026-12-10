@@ -277,6 +277,13 @@ for (sample in samples) {
     mr <- bowtie_stat(mr_path, "reads with at least one alignment")
     ur <- bowtie_stat(mr_path, "reads that failed to align")
     umr <- bowtie_stat(mr_path, "reads with alignments suppressed")
+  } else if (dir.exists("logs/bowtie2_ali")) {
+    # bowtie2: counts of the selection step (select_alignments.py), distinct collapsed reads
+    sel <- read.delim(paste0("logs/align_select/", sample, ".tsv"), header = FALSE, col.names = c("key", "n"))
+    sel_n <- function(key) { v <- sel$n[sel$key == key]; if (length(v) == 0) 0 else as.numeric(v[1]) }
+    mr <- sel_n("aligned")
+    umr <- sel_n("suppressed_multimapper")
+    ur <- sel_n("unaligned") + sel_n("rejected")  # as bowtie: suppressed reads counted separately
   } else {
     mr_path <- paste0("ali/", sample, ".Log.final.out")
     mr1 <- as.numeric(system(paste("grep 'Uniquely mapped reads number'", mr_path, "| sed 's/ //g' | cut -f 2"), intern = TRUE))

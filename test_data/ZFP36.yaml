@@ -44,10 +44,17 @@ modification_source: "" #(OPTIONAL) "" = MODOMICS modified nucleotides of the tR
 discard_small_rna: False #(OPTIONAL) True: drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer; default: keep and report them separately
 star_rem_reps_params: "" #(OPTIONAL)
 #genome alignment
-aligner: ""  #(OPTIONAL) "bowtie" (default) or "star"
+aligner: ""  #(OPTIONAL) "bowtie" (default), "bowtie2" or "star"
+max_mismatches: "" #(OPTIONAL) mismatches per alignment for every aligner; "" = the aligner's own setting (bowtie -v 1, STAR star_map_params, bowtie2 1)
+max_multimappers: "" #(OPTIONAL) reads with more best-stratum alignments are discarded; one alignment per read is kept; "" = aligner's own (bowtie -m 10, STAR 1, bowtie2 10)
+allow_indels: "" #(OPTIONAL) gapped alignments (bowtie2, STAR; bowtie cannot); "" = aligner's own (bowtie2: no, STAR: star_map_params)
+soft_clipping: "reject" #(OPTIONAL) "reject" or "hard_clip": soft-clipped alignments (bowtie2 --local, STAR Local) are discarded or converted to hard clips before PARalyzer, which mis-counts conversions in soft-clipped reads. End-to-end alignment (default) never clips.
 bowtie_index_dir: "" #(OPTIONAL) directory with a bowtie index named "bwt"; default: built automatically in resources_dir
 bowtie_index_params: "" #(OPTIONAL)
 bowtie_map_params: "-v 1 -m 10 --best --strata -S" #(OPTIONAL)
+bowtie2_index_dir: "" #(OPTIONAL) directory with a bowtie2 index named "bt2"; default: built automatically in resources_dir
+bowtie2_index_params: "" #(OPTIONAL)
+bowtie2_map_params: "--end-to-end -N 0 -L 10 -i S,1,0.5 -D 20 -R 3" #(OPTIONAL) seed settings for 15-50 nt reads; -k and the scoring (--score-min/--mp/--np/--rdg/--rfg) are set by the workflow from max_mismatches / max_multimappers / allow_indels
 star_index_dir: "" #(OPTIONAL) STAR index directory; default: built automatically in resources_dir
 star_index_params: "" #(OPTIONAL)
 star_map_params: "" #(OPTIONAL)

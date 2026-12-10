@@ -104,15 +104,35 @@ Section from default config is shown below.
 
 **tRNA / rRNA reads** are kept by default and summarised in their own report section (reads, clusters and conversions per tRNA isotype/anticodon and rRNA region; coverage along the 45S and mature tRNAs). Set `discard_small_rna: True` to drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer. Motif enrichment uses clusters outside tRNAs / rRNAs unless `motif_exclude_small_rna: False`.
 
-Genome alignment section of the configuration file contains a parameters list passed to  aligner. Default aligner is [bowtie](https://bowtie-bio.sourceforge.net/index.shtml). User can switch aligner to [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) by filling `aligner` field with one of `"STAR"`, `"star"`, `"S"` or `"s"`. Remaining fields contain paths to bowtie or STAR indexes (generated automatically for selected aligner if left empty) and aligner parameters (filled with default settings when empty). 
+**Genome alignment.** `aligner` selects [bowtie](https://bowtie-bio.sourceforge.net/index.shtml) (default; `bowtie`, `b`), [bowtie2](https://bowtie-bio.sourceforge.net/bowtie2/) (`bowtie2`, `bt2`) or [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) (`star`, `s`). Indexes are built automatically in `resources_dir` unless `*_index_dir` points to an existing one.
+
+Common settings, translated for each aligner (empty = the aligner's own parameters, the behaviour before these keys existed):
+
+| key | bowtie | bowtie2 | STAR |
+|---|---|---|---|
+| `max_mismatches` | `-v` (default 1) | selection step (default 1) | `--outFilterMismatchNmax` (+ `NoverReadLmax 1`) |
+| `max_multimappers` | `-m` (default 10) | selection step (default 10) | `--outFilterMultimapNmax` (default 1); one random alignment per read |
+| `allow_indels` | not possible | default no | default: `star_map_params` |
+| `soft_clipping` | – | `reject` / `hard_clip` | `reject` / `hard_clip` |
+
+bowtie2 reports up to `2 x max_multimappers + 1` alignments per read (`-k`) with a constant score threshold (`max_mismatches` x 6, no gaps unless `allow_indels`); `workflow/scripts/select_alignments.py` then keeps the best stratum (fewest mismatches), discards reads with more than `max_multimappers` best hits and keeps one of them, chosen reproducibly at random - the equivalent of bowtie `-v 1 -m 10 --best --strata`. Its counts (`logs/align_select/<sample>.tsv`) are used in the report. `bowtie2_map_params` holds only the seed settings; `-k` and the scoring options are set by the workflow.
+
+**Soft clipping.** PARalyzer 1.5 mis-counts conversions in soft-clipped reads, so soft-clipped alignments never reach it: with `soft_clipping: reject` (default) they are discarded, with `hard_clip` the clipped bases are removed (MD/NM stay valid). Local alignment (bowtie2 `--local`, STAR without `--alignEndsType EndToEnd`) is refused unless `soft_clipping: hard_clip` is set. End-to-end alignment is strongly recommended: local alignment clips mismatching read ends, and T>C conversions near the ends are lost with them (synthetic test data: 67 % fewer conversion events, 32 % fewer aligned reads with bowtie2 `--local`).
 
 Section from default config is shown below.
 ```
     #genome alignment
-    'aligner' : "",  #(OPTIONAL) default bowtie, use 'S', 's', 'STAR' or 'star' to switch to STAR
+    'aligner' : "",  #(OPTIONAL) "bowtie" (default), "bowtie2" or "star"
+    'max_mismatches' : "", #(OPTIONAL)
+    'max_multimappers' : "", #(OPTIONAL)
+    'allow_indels' : "", #(OPTIONAL)
+    'soft_clipping' : "reject", #(OPTIONAL) "reject" or "hard_clip"
     'bowtie_index_dir' : "", #(OPTIONAL) default - will be created automatically in your working dir if aligner will be set to bowtie
     'bowtie_index_params' : "", #(OPTIONAL)
     'bowtie_map_params' : "-v 1 -m 10 --best --strata -S", #(OPTIONAL)
+    'bowtie2_index_dir' : "", #(OPTIONAL)
+    'bowtie2_index_params' : "", #(OPTIONAL)
+    'bowtie2_map_params' : "--end-to-end -N 0 -L 10 -i S,1,0.5 -D 20 -R 3", #(OPTIONAL) seed settings only
     'star_index_dir' : "", #(OPTIONAL) default - will be created automatically in your working dir if aligner will be set to STAR
     'star_index_params' : "--runMode genomeGenerate --sjdbOverhang 100", #(OPTIONAL)
     'star_map_params' : "--runMode alignReads --genomeLoad NoSharedMemory --alignEndsType EndToEnd --outSAMunmapped Within --outFilterMultimapNmax 1 --outFilterMultimapScoreRange 1 --outSAMattributes All --outSAMtype BAM Unsorted --outFilterType BySJout --outFilterMismatchNoverReadLmax 0.05 --outSAMattrRGline ID:foo --outStd Log --outBAMcompression 10 --outSAMmode Full", #(OPTIONAL)

@@ -282,6 +282,12 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     else:
         paths["bowtie_index"] = os.path.join(paths["ref_dir"], "bowtie_index")
         paths["bowtie_index_user"] = False
+    if cfg.get("bowtie2_index_dir"):
+        paths["bowtie2_index"] = cfg["bowtie2_index_dir"]
+        paths["bowtie2_index_user"] = True
+    else:
+        paths["bowtie2_index"] = os.path.join(paths["ref_dir"], "bowtie2_index")
+        paths["bowtie2_index_user"] = False
     if cfg["star_index_dir"]:
         paths["star_index"] = cfg["star_index_dir"]
         paths["star_index_user"] = True

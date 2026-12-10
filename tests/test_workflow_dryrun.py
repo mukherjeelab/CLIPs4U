@@ -312,3 +312,29 @@ def test_lint(project):
     res = subprocess.run(cmd, capture_output=True, text=True)
     # lint warnings are reported but must not crash the parser
     assert "Traceback" not in res.stderr, res.stderr
+
+
+def test_bowtie2_dag(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(aligner="bowtie2", max_mismatches=2))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("genome_alignment_bowtie2") == 2 and counts.get("bowtie2_index") == 1
+    for rule in ["bowtie_index", "genome_alignment_bowtie", "star_index", "genome_alignment_star"]:
+        assert rule not in counts, (rule, counts)
+    assert "bowtie2 --end-to-end" in res.stdout and "--score-min C,-12,0" in res.stdout and "-k 21" in res.stdout
+    assert "select_alignments.py --max-mismatches 2 --max-multimappers 10 --report-limit 21" in res.stdout
+    assert "--soft-clips reject" in res.stdout
+
+
+def test_star_output_goes_through_clip_check(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(aligner="star"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "select_alignments.py --max-mismatches 1000000" in res.stdout and "--soft-clips reject" in res.stdout
+
+
+def test_soft_clipping_aligner_settings_stop_the_run(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(aligner="bowtie2", bowtie2_map_params="--local"))
+    assert res.returncode != 0 and "soft-clips read ends" in (res.stderr + res.stdout)

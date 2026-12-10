@@ -468,6 +468,43 @@ contig-preferring assignment among equally good hits (instead of masking) and an
 5S and other partial pseudogene copies. The conversion mask is cheap (+1.4 % alignments touched) and
 removes modification-driven T>C on tRNAs/rRNAs without affecting mRNA clusters.
 
+## Phase 3 – Aligner options
+
+### 3.1 bowtie2 and the alignment selection step
+`aligner: bowtie2` (aliases `bt2`, `b2`). bowtie2 has no `-m`, so it reports up to `2M+1` alignments
+(`-k`, M = `max_multimappers`) with a constant score threshold (`--mp 6,6 --np 6 --score-min C,-6·N,0`,
+gaps priced out with `--rdg/--rfg 1000,1000` unless `allow_indels`), and
+`workflow/scripts/select_alignments.py` (`clips4u.alnselect`) reduces them to what PARalyzer got from
+bowtie `-v N -m M --best --strata`: best stratum by mismatches (from MD), reads with > M best hits (or with
+a full `-k` list) suppressed, one alignment kept – chosen by a hash of the read name, so ties are not
+resolved by reference order (bowtie2 lists hits in index order; the `ext_` contigs come last) – NH:i set.
+Unaligned reads stay in the stream so the step can count them; its TSV is what the report reads.
+Seed settings for 15–50 nt reads: `--end-to-end -N 0 -L 10 -i S,1,0.5 -D 20 -R 3`. On a probe
+(random 200 kb genome, 6,000 reads of 15–40 nt with 0–2 mismatches and 0–3 T>C) bowtie2 with these
+settings + selection gives exactly the bowtie `-v 1 -m 10 --best --strata` result (1,577 of 1,579 expected
+reads correct, the same two 15/16-nt misses); `--very-sensitive` (-L 20) misses one more 15-nt read.
+
+**Soft clips.** The selection step rejects soft-clipped alignments (`soft_clipping: reject`, default) or
+converts them to hard clips (`hard_clip`: SEQ/QUAL trimmed; MD and NM describe aligned bases only and stay
+valid – the 2.2 probe showed PARalyzer counts hard-clipped reads correctly). Local alignment (bowtie2
+`--local` presets, STAR without `--alignEndsType EndToEnd`, whose default is Local) stops the run at
+config validation unless `hard_clip` is set; STAR output now also goes through the step (clip / gap check
+only). On the synthetic project bowtie2 `--local` + `hard_clip` aligned 842 of 1,230 reads (end-to-end:
+1,230), hard-clipped 112 alignments and found 193 instead of 593 conversion events: local alignment clips
+mismatching ends, including terminal T>C. End-to-end stays the default and is recommended.
+
+### 3.2 Common alignment settings
+`max_mismatches`, `max_multimappers`, `allow_indels`, `soft_clipping` (`clips4u.aligners`): translated to
+bowtie `-v/-m`, STAR `--outFilterMismatchNmax` (+ `--outFilterMismatchNoverReadLmax 1`) /
+`--outFilterMultimapNmax` (+ `--outSAMmultNmax 1 --outMultimapperOrder Random` when > 1, so PARalyzer never
+sees a read twice) / gap-open penalties, and the bowtie2 options + selection arguments. Empty values keep
+`bowtie_map_params` / `star_map_params` exactly as before (no rerun of existing bowtie projects). bowtie2
+options that the workflow sets (`-k`, `--score-min`, `--mp`, ...) are refused in `bowtie2_map_params`;
+`allow_indels` with bowtie (1) is an error. Map params are split on whitespace only (commas are part of
+bowtie2 values such as `-i S,1,0.5`).
+Tests: `test_alnselect.py`, `test_aligners.py`, dry-run DAG tests, integration
+`test_bowtie2_end_to_end`, `test_bowtie2_local_only_with_hard_clips`.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

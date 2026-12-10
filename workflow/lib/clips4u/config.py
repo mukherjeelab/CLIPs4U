@@ -17,7 +17,9 @@ FALSE_VALUES = {"false", "no", "n", "0", "f", ""}
 ALIGNERS = {
     "bowtie": "bowtie", "b": "bowtie", "bt": "bowtie", "bowtie1": "bowtie",
     "star": "star", "s": "star",
+    "bowtie2": "bowtie2", "bt2": "bowtie2", "b2": "bowtie2",
 }
+SOFT_CLIP_POLICIES = ("reject", "hard_clip")
 CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
 MOTIF_METHODS = ("meme", "dreme", "streme")
@@ -35,6 +37,7 @@ STRING_KEYS = (
     "resources_dir", "samplesheet", "trna_source", "rmsk_source", "chrom_alias_source",
     "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
     "snp_source", "snp_vcf", "mask_bed", "modification_source",
+    "bowtie2_index_dir", "bowtie2_index_params", "bowtie2_map_params", "soft_clipping",
 )
 
 
@@ -147,8 +150,31 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     # aligner
     aligner = _as_str(out.get("aligner")).strip().lower() or "bowtie"
     if aligner not in ALIGNERS:
-        raise ConfigError(f"Unknown aligner {cfg.get('aligner')!r}; use 'bowtie' or 'star'")
+        raise ConfigError(f"Unknown aligner {cfg.get('aligner')!r}; use 'bowtie', 'bowtie2' or 'star'")
     out["aligner"] = ALIGNERS[aligner]
+
+    # common alignment settings (empty: keep the aligner's own parameters, see clips4u.aligners)
+    for key, low in (("max_mismatches", 0), ("max_multimappers", 1)):
+        value = cfg.get(key)
+        if value in EMPTY:
+            out[key] = None
+            continue
+        try:
+            out[key] = int(value)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{key} must be an integer, got {value!r}")
+        if out[key] < low:
+            raise ConfigError(f"{key} must be >= {low}")
+    out["allow_indels"] = None if cfg.get("allow_indels") in EMPTY else to_bool(cfg.get("allow_indels"))
+    clip = (out["soft_clipping"] or "reject").lower()
+    if clip not in SOFT_CLIP_POLICIES:
+        raise ConfigError(f"soft_clipping must be one of {SOFT_CLIP_POLICIES}, got {clip!r}")
+    out["soft_clipping"] = clip
+    from clips4u.aligners import check as check_alignment
+
+    errors = check_alignment(out)
+    if errors:
+        raise ConfigError("; ".join(errors))
 
     # organism / genome
     organism = _as_str(out.get("organism")).strip().lower() or "hs"
@@ -201,9 +227,9 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         raise ConfigError("genomic_copy_flank must be >= 0")
     out["genomic_copy_flank"] = flank
     if out["extended_reference"]:
-        if out["bowtie_index_dir"] or out["star_index_dir"]:
+        if out["bowtie_index_dir"] or out["bowtie2_index_dir"] or out["star_index_dir"]:
             raise ConfigError("extended_reference cannot be combined with a user-supplied bowtie_index_dir / "
-                              "star_index_dir (the indexes must contain the extra contigs)")
+                              "bowtie2_index_dir / star_index_dir (the indexes must contain the extra contigs)")
         if not out["extra_contigs"] and not out["extra_contigs_fasta"]:
             raise ConfigError("extended_reference is on but extra_contigs is 'none' and no extra_contigs_fasta given")
         if out["extra_contigs_fasta"] and not os.path.exists(out["extra_contigs_fasta"]):

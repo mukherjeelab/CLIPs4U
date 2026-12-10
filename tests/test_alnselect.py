@@ -1,0 +1,156 @@
+"""Alignment selection after the aligner (Phase 3): soft clips, gaps, mismatches, conversions, multimappers."""
+
+from collections import Counter
+
+import pysam
+import pytest
+
+import select_alignments as sa
+from clips4u.alnselect import Policy, evaluate, grouped, mismatch_bases, pick, select, to_hard_clips
+
+HEADER = pysam.AlignmentHeader.from_dict({"HD": {"VN": "1.6"}, "SQ": [{"SN": "c1", "LN": 1000},
+                                                                     {"SN": "c2", "LN": 1000}]})
+
+
+def seg(name="r", seq="ACGTACGTACGTACGTACGT", cigar="20M", md="20", pos=100, ref="c1", flag=0, nm=None):
+    a = pysam.AlignedSegment(HEADER)
+    a.query_name = name
+    a.query_sequence = seq
+    a.flag = flag
+    a.reference_name = ref
+    a.reference_start = pos
+    a.mapping_quality = 255
+    a.cigarstring = cigar
+    a.query_qualities = pysam.qualitystring_to_array("I" * len(seq))
+    if md is not None:
+        a.set_tag("MD", md)
+    if nm is not None:
+        a.set_tag("NM", nm)
+    return a
+
+
+def unmapped(name="r"):
+    a = pysam.AlignedSegment(HEADER)
+    a.query_name, a.query_sequence, a.flag = name, "ACGT" * 5, 4
+    return a
+
+
+def test_mismatch_bases_from_md_with_clips_and_indels():
+    # read ACGTTCGTAC... : position 4 ref A -> read T
+    assert mismatch_bases(seg(seq="ACGTTCGTACGTACGTACGT", md="4A15")) == [("A", "T")]
+    # soft clip of 2: MD covers aligned bases only
+    assert mismatch_bases(seg(seq="GGACGTTCGTACGTACGTAC", cigar="2S18M", md="4A13")) == [("A", "T")]
+    # deletion in the reference (^G) and an insertion in the read
+    r = seg(seq="ACGTACGTACCGTACGTACG", cigar="10M1I5M1D4M", md="15^G2T1")
+    assert mismatch_bases(r) == [("T", "C")]  # read pos 18
+    with pytest.raises(ValueError):
+        mismatch_bases(seg(md=None))
+
+
+def test_to_hard_clips_keeps_md_valid():
+    r = seg(seq="GGACGTTCGTACGTACGTAT", cigar="2S16M2S", md="4A11")
+    assert to_hard_clips(r)
+    assert r.cigarstring == "2H16M2H" and r.query_sequence == "ACGTTCGTACGTACGT"
+    assert len(r.query_qualities) == 16
+    assert mismatch_bases(r) == [("A", "T")]
+    assert not to_hard_clips(seg())
+    r = seg(seq="GGACGTACGTACGTACGTAC", cigar="3H2S18M", md="18")
+    to_hard_clips(r)
+    assert r.cigarstring == "5H18M"
+
+
+def test_soft_clips_rejected_by_default_and_hard_clipped_on_request():
+    r = seg(seq="GGACGTACGTACGTACGTAC", cigar="2S18M", md="18")
+    assert evaluate(r, Policy()) == (None, "soft_clip")
+    key, note = evaluate(r, Policy(soft_clips="hard_clip"))
+    assert key == (0, 0) and note == "hard_clipped" and r.cigarstring == "2H18M"
+    # clipping below the minimum aligned length
+    short = seg(seq="GGGGGGACGTACGTACGTAC", cigar="8S12M", md="12")
+    assert evaluate(short, Policy(soft_clips="hard_clip")) == (None, "too_short")
+    with pytest.raises(ValueError):
+        Policy(soft_clips="keep")
+
+
+def test_indels_and_mismatch_limit():
+    assert evaluate(seg(cigar="10M1D10M", md="10^A10"), Policy()) == (None, "indel")
+    assert evaluate(seg(cigar="10M1D10M", md="10^A10"), Policy(allow_indels=True))[0] == (0, 0)
+    two = seg(seq="TCGTACGTACGTACGTACGA", md="0A18T0")
+    assert evaluate(two, Policy()) == (None, "mismatches")
+    assert evaluate(two, Policy(max_mismatches=2))[0] == (2, 0)
+
+
+def test_conversion_aware_counting_is_strand_specific():
+    # + strand: ref T -> read C is a conversion; ref C -> read T is not
+    plus = seg(seq="ACGCACGCACGTACGTACGT", md="3T3T12")
+    assert evaluate(plus, Policy(max_mismatches=0)) == (None, "mismatches")
+    assert evaluate(plus, Policy(max_mismatches=0, conversion="T>C", max_conversions=2))[0] == (0, 2)
+    assert evaluate(plus, Policy(max_mismatches=0, conversion="T>C", max_conversions=1)) == (None, "conversions")
+    # the same mismatches on a - strand read are not T>C in read orientation (that would be A>G)
+    minus = seg(seq="ACGCACGCACGTACGTACGT", md="3T3T12", flag=16)
+    assert evaluate(minus, Policy(max_mismatches=1, conversion="T>C", max_conversions=2)) == (None, "mismatches")
+    minus_conv = seg(seq="ACGGACGTACGTACGTACGT", md="3A16", flag=16)  # ref A -> read G
+    assert evaluate(minus_conv, Policy(max_mismatches=0, conversion="T>C", max_conversions=1))[0] == (0, 1)
+
+
+def test_select_best_stratum_multimappers_and_reproducible_choice():
+    st = Counter()
+    exact = [seg(pos=p) for p in (100, 300, 500)]
+    one_mm = seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=700)
+    keep = select(exact + [one_mm], Policy(), st)
+    assert keep.reference_start in (100, 300, 500) and keep.get_tag("NH") == 3
+    assert not keep.is_secondary
+    again = select([seg(pos=p) for p in (100, 300, 500)] + [one_mm], Policy(), Counter())
+    assert again.reference_start == keep.reference_start  # same read name -> same choice
+    assert keep.reference_start == (100, 300, 500)[pick("r", 3)]
+    # too many best hits
+    assert select([seg(pos=p) for p in range(0, 220, 20)], Policy(max_multimappers=10), st) is None
+    assert st["suppressed_multimapper"] == 1
+    # the aligner's report limit was reached: hit list possibly incomplete
+    assert select([seg(pos=p) for p in (0, 50, 100)], Policy(max_multimappers=10, report_limit=3), st) is None
+    assert st["suppressed_multimapper"] == 2
+    # a unique best hit beats more distant hits; mismatched-only reads in a lower stratum
+    best = select([one_mm, seg(pos=900)], Policy(), Counter())
+    assert best.reference_start == 900 and best.get_tag("NH") == 1
+
+
+def test_select_counts_unaligned_and_rejected():
+    st = Counter()
+    assert select([unmapped()], Policy(), st) is None
+    assert select([seg(seq="GGACGTACGTACGTACGTAC", cigar="2S18M", md="18")], Policy(), st) is None
+    assert st["reads"] == 2 and st["unaligned"] == 1 and st["rejected_soft_clip"] == 1
+
+
+def test_grouped_by_read_name_skips_supplementary():
+    recs = [seg("a"), seg("a", pos=200, flag=256), seg("b"), seg("b", flag=2048), seg("c")]
+    assert [[r.query_name for r in g] for g in grouped(recs)] == [["a", "a"], ["b"], ["c"]]
+
+
+def test_script_end_to_end(tmp_path):
+    sam = tmp_path / "in.sam"
+    with pysam.AlignmentFile(str(sam), "wh", header=HEADER) as out:
+        for r in [seg("u1"), seg("m1", pos=10), seg("m1", pos=60, flag=256),
+                  seg("clip", seq="GGACGTACGTACGTACGTAC", cigar="2S18M", md="18"), unmapped("x")]:
+            out.write(r)
+    outp, stats = tmp_path / "out.sam", tmp_path / "s.tsv"
+    assert sa.main(["--input", str(sam), "--output", str(outp), "--stats", str(stats)]) == 0
+    kept = {r.query_name: r for r in pysam.AlignmentFile(str(outp))}
+    assert set(kept) == {"u1", "m1"} and kept["m1"].get_tag("NH") == 2
+    st = dict(line.split("\t") for line in stats.read_text().splitlines())
+    assert st["reads"] == "4"
+    assert st["aligned"] == "2" and st["rejected_soft_clip"] == "1" and st["unaligned"] == "1"
+    assert sa.main(["--input", str(sam), "--output", str(outp), "--stats", str(stats),
+                    "--soft-clips", "hard_clip", "--min-aligned-length", "15"]) == 0
+    clip = [r for r in pysam.AlignmentFile(str(outp)) if r.query_name == "clip"][0]
+    assert clip.cigarstring == "2H18M" and clip.query_sequence == "ACGTACGTACGTACGTAC"
+
+
+@pytest.mark.parametrize("cigar,seq_len,expect_cigar,expect_seq", [
+    ("2S18M", 20, "2H18M", (2, 20)),
+    ("18M2S", 20, "18M2H", (0, 18)),
+    ("1H2S15M3S1H", 20, "3H15M4H", (2, 17)),
+])
+def test_hard_clip_shapes(cigar, seq_len, expect_cigar, expect_seq):
+    seq = "ACGTGCATGCAAGTCCGTAA"[:seq_len]
+    r = seg(seq=seq, cigar=cigar, md=None)
+    to_hard_clips(r)
+    assert r.cigarstring == expect_cigar and r.query_sequence == seq[expect_seq[0]:expect_seq[1]]

@@ -147,6 +147,46 @@ def test_star_end_to_end(tmp_path):
     check_outputs(info, info["work"])
 
 
+def _bowtie2_project(tmp_path, **cfg_kw):
+    info = make_project(str(tmp_path), samples=("siteA",))
+    cfg = yaml.safe_load(open(info["config"]))
+    cfg.update({"aligner": "bowtie2", **cfg_kw})
+    yaml.safe_dump(cfg, open(info["config"], "w"))
+    res = run(info["work"], info["config"], targets_for(info["fastqs"]))
+    assert res.returncode == 0, res.stderr[-5000:]
+    return info
+
+
+def _events(work, sample="siteA"):
+    rows = list(csv.DictReader(open(os.path.join(work, "stats", f"{sample}_clusters_conv_stats.tsv")), delimiter="\t"))
+    return sum(int(r["ConversionEventCount"]) for r in rows)
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie2", "bowtie2-build"), reason="bowtie2 not on PATH")
+def test_bowtie2_end_to_end(tmp_path):
+    info = _bowtie2_project(tmp_path)
+    check_outputs(info, info["work"])
+    st = dict(line.rstrip("\n").split("\t") for line in open(os.path.join(info["work"], "logs", "align_select",
+                                                                          "siteA.tsv")))
+    assert int(st["aligned"]) > 0 and int(st["rejected_soft_clip"]) == 0 and int(st["alignments_hard_clipped"]) == 0
+    bam = pysam.AlignmentFile(os.path.join(info["work"], "PARalyzer", "siteA_PARalyzer_Utilized.bam"))
+    assert all("S" not in r.cigarstring for r in bam)
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie2", "bowtie2-build"), reason="bowtie2 not on PATH")
+def test_bowtie2_local_only_with_hard_clips(tmp_path):
+    """Local alignment soft-clips ends; with soft_clipping: hard_clip PARalyzer only ever sees hard clips."""
+    info = _bowtie2_project(tmp_path, bowtie2_map_params="--local -N 0 -L 10 -i S,1,0.5 -D 20 -R 3",
+                            soft_clipping="hard_clip")
+    work = info["work"]
+    bam = pysam.AlignmentFile(os.path.join(work, "PARalyzer", "siteA_PARalyzer_Utilized.bam"))
+    reads = list(bam)
+    assert reads and all("S" not in r.cigarstring for r in reads)
+    # mismatching read ends (terminal T>C included) are clipped in local mode: never more events than end-to-end
+    e2e = _bowtie2_project(tmp_path / "e2e")
+    assert _events(work) <= _events(e2e["work"])
+
+
 @pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie", "STAR"), reason="STAR not on PATH")
 def test_repeat_removal_with_rebuilt_library(tmp_path):
     """rem_rep: the filter library is built from the configured sources and indexed with STAR;
