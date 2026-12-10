@@ -126,6 +126,17 @@ def resolve_rep_library_sources(cfg: Mapping[str, Any]) -> dict:
     return out
 
 
+def resolve_extended_sources(cfg: Mapping[str, Any]) -> dict:
+    """45S source for the extended reference: GenBank record of the RefSeq 45S (sub-features kept),
+    a user path/URL from ``rrna45s_source`` (FASTA or GenBank), or None."""
+    from clips4u.extref import default_45s_genbank
+
+    rrna = str(cfg.get("rrna45s_source") or "").strip()
+    if "rrna45s" not in cfg.get("extra_contigs", []) or rrna.lower() == "none":
+        return {"rrna45s": None}
+    return {"rrna45s": rrna or default_45s_genbank(cfg["organism"])}
+
+
 def merge_cli_params(base: str, override: str) -> str:
     """Merge two ``--key value [value ...]`` command-line strings.
 
@@ -185,17 +196,40 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         # repeat / abundant-RNA filter library and its STAR index (rules/rep_library.smk)
         "rep_library_dir": os.path.join(gdir, "rep_library"),
     }
+    # mapping reference: the genome, or genome + mature small-RNA contigs (rules/extended_reference.smk)
+    if cfg.get("extended_reference"):
+        from clips4u.extref import contig_set_tag
+
+        tag = contig_set_tag(cfg["extra_contigs"], bool(cfg.get("extra_contigs_fasta")))
+        cdir = os.path.join(gdir, f"extra_contigs_{tag}")
+        rdir = os.path.join(gdir, f"ext_{tag}_{cfg['genomic_copy_masking']}")
+        paths.update({
+            "extended": True,
+            "ext_contigs_dir": cdir,
+            "ext_contigs": os.path.join(cdir, "contigs.fa"),
+            "ext_manifest": os.path.join(cdir, "contigs.tsv"),
+            "ext_copies": os.path.join(cdir, "genomic_copies.bed"),
+            "ext_dir": rdir,
+            "ext_masked_bed": os.path.join(rdir, "masked_regions.bed"),
+            "ref_dir": rdir,
+            "ref_fasta": os.path.join(rdir, "genome.fa"),
+            "ref_fai": os.path.join(rdir, "genome.fa.fai"),
+            "ref_2bit": os.path.join(rdir, "genome.2bit"),
+        })
+    else:
+        paths.update({"extended": False, "ref_dir": gdir, "ref_fasta": paths["genome"], "ref_fai": paths["fai"],
+                      "ref_2bit": paths["genome_2bit"]})
     if cfg["bowtie_index_dir"]:
         paths["bowtie_index"] = cfg["bowtie_index_dir"]
         paths["bowtie_index_user"] = True
     else:
-        paths["bowtie_index"] = os.path.join(gdir, "bowtie_index")
+        paths["bowtie_index"] = os.path.join(paths["ref_dir"], "bowtie_index")
         paths["bowtie_index_user"] = False
     if cfg["star_index_dir"]:
         paths["star_index"] = cfg["star_index_dir"]
         paths["star_index_user"] = True
     else:
-        paths["star_index"] = os.path.join(gdir, "star_index")
+        paths["star_index"] = os.path.join(paths["ref_dir"], "star_index")
         paths["star_index_user"] = False
     if cfg["rep_idx"]:
         paths["rep_idx"] = cfg["rep_idx"]

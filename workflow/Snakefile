@@ -68,6 +68,7 @@ rule all:
 
 include: "rules/genomes_indexes.smk"
 include: "rules/annotation_resources.smk"
+include: "rules/extended_reference.smk"
 include: "rules/rep_library.smk"
 include: "rules/quality.smk"
 include: "rules/trimming.smk"

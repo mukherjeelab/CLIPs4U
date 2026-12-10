@@ -1,8 +1,8 @@
 rule motif_enrichment:
     input:
         filt_bed="genome_viewer_files/{sample}_clusters_filtered.bed",
-        genome=REF["genome"],
-        fai=REF["fai"],
+        genome=REF["ref_fasta"],
+        fai=REF["ref_fai"],
     output:
         motif_enr_report="motif_enrichment/{sample}_report.txt",
     params:

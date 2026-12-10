@@ -24,12 +24,14 @@ ADAPTER3 = "TGGAATTCTCGGGTGCCAAGG"
 READ_LEN = 50
 
 
-def write_annotation_sources(data: str, sites) -> dict:
+def write_annotation_sources(data: str, sites, extra_trnas=()) -> dict:
     """GtRNAdb archive + UCSC rmsk + chromAlias in their original formats.
 
     A high-confidence tRNA covers binding site 0 (same strand), so its cluster
     must be annotated as tRNA (tRNA ranks above protein_coding). The UCSC-style
     scaffold name in the alias table checks the name translation.
+    ``extra_trnas``: further high-confidence tRNAs, dicts with chrom, start0,
+    strand, name and blocks [(offset, size), ...] (BED12 style).
     """
     import io
     import tarfile
@@ -38,11 +40,23 @@ def write_annotation_sources(data: str, sites) -> dict:
     start0, end = centre - 45, centre + 45
     bed = (f"{chrom}\t{start0}\t{end}\ttRNA-Leu-CAG-1-1\t1000\t{strand}\t{start0}\t{end}\t0\t1\t{end - start0},\t0,\n"
            f"chrUn_SYN01v1\t9\t81\ttRNA-Gly-CCC-2-1\t1000\t+\t9\t81\t0\t1\t72,\t0,\n")
+    name_map = ""
+    conf = ""
+    for i, t in enumerate(extra_trnas, start=2):
+        size = t["blocks"][-1][0] + t["blocks"][-1][1]
+        sizes = ",".join(str(b[1]) for b in t["blocks"]) + ","
+        offs = ",".join(str(b[0]) for b in t["blocks"]) + ","
+        e = t["start0"] + size
+        bed += (f"{t['chrom']}\t{t['start0']}\t{e}\t{t['name']}\t1000\t{t['strand']}\t{t['start0']}\t{e}\t0\t"
+                f"{len(t['blocks'])}\t{sizes}\t{offs}\n")
+        name_map += f"{t['chrom']}.trna{i}\t{t['name']}\n"
+        aa, anti = t["name"].split("-")[1:3]
+        conf += f"{t['chrom']}\t{i}\t{t['start0'] + 1}\t{e}\t{aa}\t{anti}\t0\t0\t80\t60\t20\tInf\t{aa}\t100\tcytosolic\thigh confidence set\n"
     header = "Sequence\t\ttRNA\tBounds\n" + "Name\ttRNA#\tBegin\tEnd\n" + "--------\t------\t-----\t------\n"
     files = {
         "syn1-tRNAs.bed": bed,
-        "syn1-tRNAs_name_map.txt": f"tRNAscan-SE_id\tGtRNAdb_id\n{chrom}.trna1\ttRNA-Leu-CAG-1-1\nchrUn_SYN01v1.trna1\ttRNA-Gly-CCC-2-1\n",
-        "syn1-tRNAs-confidence-set.out": header + f"{chrom}\t1\t{end}\t{start0 + 1}\tLeu\tCAG\t0\t0\t80\t60\t20\tInf\tLeu\t100\tcytosolic\thigh confidence set\n",
+        "syn1-tRNAs_name_map.txt": f"tRNAscan-SE_id\tGtRNAdb_id\n{chrom}.trna1\ttRNA-Leu-CAG-1-1\nchrUn_SYN01v1.trna1\ttRNA-Gly-CCC-2-1\n" + name_map,
+        "syn1-tRNAs-confidence-set.out": header + f"{chrom}\t1\t{end}\t{start0 + 1}\tLeu\tCAG\t0\t0\t80\t60\t20\tInf\tLeu\t100\tcytosolic\thigh confidence set\n" + conf,
     }
     trna = os.path.join(data, "syn1-tRNAs.tar.gz")
     with tarfile.open(trna, "w:gz") as tar:
@@ -57,13 +71,18 @@ def write_annotation_sources(data: str, sites) -> dict:
         handle.write("585\t463\t13\t6\t17\tchrUn_SYN01v1\t100\t300\t-1\t+\tL1HS\tLINE\tL1\t1\t300\t0\t2\n")
     alias = os.path.join(data, "chromAlias.txt")
     with open(alias, "w") as handle:
-        handle.write("# sequenceName\talias names\nchr1\t1\nchr2\t2\nchrUn_SYN01v1\tSYN01.1\n")
+        handle.write("# sequenceName\talias names\nchr1\t1\nchr2\t2\nchr3\t3\nchrUn_SYN01v1\tSYN01.1\n")
     return {"trna_source": trna, "rmsk_source": rmsk, "chrom_alias_source": alias}
 
 
 def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: int = 150,
                  background: int = 400, samples=("siteA", "siteB"), annotation_sources: bool = True,
-                 repeat_library: bool = False, repeat_reads: int = 300) -> dict:
+                 repeat_library: bool = False, repeat_reads: int = 300, small_rna: bool = False,
+                 small_rna_reads: int = 200) -> dict:
+    """``small_rna``: add chr3 with a 12-copy tRNA family (tRNA-Ala-AGC-1-1..12, more copies than
+    bowtie ``-m 10`` accepts) and an intron-containing tRNA (tRNA-Tyr-GTA-1-1), plus a 45S
+    sequence that is not in the genome; reads come from the *mature* RNAs (CCA added,
+    intron spliced) and carry T>C conversions."""
     rng = random.Random(seed)
     os.makedirs(outdir, exist_ok=True)
     data = os.path.join(outdir, "data")
@@ -75,6 +94,31 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
               "chr2": "".join(rng.choice("ACGT") for _ in range(15000)),
               # small scaffold named like GENCODE (GenBank accession), UCSC calls it chrUn_SYN01v1
               "SYN01.1": "".join(rng.choice("ACGT") for _ in range(1000))}
+    small = {}
+    if small_rna:
+        t_rich = lambda n: "".join(rng.choice("ACGTT") for _ in range(n))  # noqa: E731
+        ala = t_rich(72)
+        tyr_ex1, tyr_intron, tyr_ex2 = t_rich(38), "AAAAGGGAAACCCC", t_rich(36)
+        chr3, trnas = [], []
+        for i in range(12):
+            strand = "+" if i % 2 == 0 else "-"
+            chr3.append("".join(rng.choice("ACGT") for _ in range(250)))
+            trnas.append({"chrom": "chr3", "start0": sum(map(len, chr3)), "strand": strand,
+                          "name": f"tRNA-Ala-AGC-1-{i + 1}", "blocks": [(0, 72)]})
+            chr3.append(ala if strand == "+" else revcomp(ala))
+        chr3.append("".join(rng.choice("ACGT") for _ in range(250)))
+        tyr_gene = tyr_ex1 + tyr_intron + tyr_ex2
+        trnas.append({"chrom": "chr3", "start0": sum(map(len, chr3)), "strand": "+", "name": "tRNA-Tyr-GTA-1-1",
+                      "blocks": [(0, 38), (38 + len(tyr_intron), 36)]})
+        chr3.append(tyr_gene)
+        chr3.append("".join(rng.choice("ACGT") for _ in range(400)))
+        chroms["chr3"] = "".join(chr3)
+        r45s = "".join(rng.choice("ACGT") for _ in range(1500))
+        with open(os.path.join(data, "syn45S.fa"), "w") as handle:
+            handle.write(f">NR_SYN45S.1 synthetic 45S\n{r45s}\n")
+        small = {"trnas": trnas, "mature": {"ext_tRNA-Ala-AGC-1": ala + "CCA",
+                                             "ext_tRNA-Tyr-GTA-1": tyr_ex1 + tyr_ex2 + "CCA",
+                                             "ext_rRNA45S": r45s}}
     genome = write_fasta(os.path.join(data, "genome.fa"), chroms)
 
     # binding sites: (chrom, centre, strand)
@@ -144,6 +188,22 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
             inserts.add(insert)
             records.append(insert)
         repeat_inserts[sample] = inserts
+        for k in range(small_rna_reads if small else 0):
+            # mature small RNAs: half of the tRNA reads end at the CCA, one T>C per read
+            contig = ("ext_tRNA-Ala-AGC-1", "ext_tRNA-Tyr-GTA-1", "ext_rRNA45S")[k % 3]
+            seq = small["mature"][contig]
+            length = rng.randint(20, 32)
+            if contig == "ext_rRNA45S":
+                start = 600 + rng.randint(-40, 40)
+            elif rng.random() < 0.5:
+                start = len(seq) - length
+            else:
+                start = rng.randint(20, len(seq) - length - 3)  # Tyr: spans the splice junction
+            insert = list(seq[start:start + length])
+            ts = [j for j, b in enumerate(insert) if b == "T"]
+            if ts:
+                insert[rng.choice(ts[:4])] = "C"
+            records.append("".join(insert))
         rng.shuffle(records)
         path = os.path.join(work, f"{sample}.fq.gz")
         with gzip.open(path, "wt") as handle:
@@ -162,7 +222,10 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
         "cutadapt_params1": "-m 18 -M 40",
     }
     if annotation_sources:
-        config.update(write_annotation_sources(data, sites))
+        config.update(write_annotation_sources(data, sites, small.get("trnas", ())))
+    if small:
+        config.update({"extended_reference": True, "extra_contigs": "trna,rrna45s",
+                       "rrna45s_source": os.path.join(data, "syn45S.fa")})
     if repeat_library:
         config.update({"rem_rep": True,
                        "dfam_source": os.path.join(data, "repeats_consensus.fa"),
@@ -171,7 +234,7 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
     with open(config_path, "w") as handle:
         yaml.safe_dump(config, handle)
     return {"work": work, "config": config_path, "genome": genome, "gtf": gtf, "sites": sites,
-            "fastqs": fastqs, "chroms": chroms, "repeat_inserts": repeat_inserts}
+            "fastqs": fastqs, "chroms": chroms, "repeat_inserts": repeat_inserts, "small_rna": small}
 
 
 if __name__ == "__main__":

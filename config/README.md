@@ -79,6 +79,17 @@ Section from default config is shown below.
     'star_rem_reps_params' : "--runMode alignReads --genomeLoad NoSharedMemory --alignEndsType EndToEnd --outSAMunmapped Within --outFilterMultimapNmax 30 --outFilterMultimapScoreRange 1 --outSAMtype BAM Unsorted --outFilterType BySJout --outBAMcompression 10 --outReadsUnmapped Fastx --outFilterScoreMin 10 --outSAMattrRGline ID:foo --outSAMattributes All --outSAMmode Full", #(OPTIONAL)
 ```
 
+**Extended reference (mature small RNAs).** With `extended_reference: True` reads are mapped to the genome plus extra sequences ("contigs", names starting with `ext_`) for RNAs whose mature form is not in the genome: mature nuclear tRNAs (GtRNAdb high-confidence set, introns removed, 3' CCA added, extra G at -1 of tRNA-His, identical sequences merged), mitochondrial tRNAs (+CCA), the 45S pre-rRNA (RefSeq; `rrna45s_source`) and abundant ncRNAs with many genomic copies (5S, U1-U12 snRNAs, 7SL, Y RNAs, 7SK, vault RNAs, RPPH1, RMRP). `extra_contigs` selects the classes, `extra_contigs_fasta` adds your own sequences. `genomic_copy_masking` decides what happens to the genomic copies of these RNAs: `none` (unchanged), `partial` (mature body set to N; tRNA leader, trailer and intron stay mappable, e.g. for pre-tRNA reads) or `full` (tRNA body, intron and `genomic_copy_flank` nt on each side set to N). The combined FASTA, 2bit and aligner indexes are built once per contig set and masking mode in `resources_dir/<genome>/ext_<set>_<mode>/`; `extra_contigs_<set>/contigs.tsv` lists every contig with the genes it represents.
+
+```
+    #extended reference
+    'extended_reference' : False, #(OPTIONAL) map to genome + mature small-RNA contigs
+    'extra_contigs' : "all", #(OPTIONAL) subset of trna,mt_trna,rrna45s,ncrna
+    'genomic_copy_masking' : "none", #(OPTIONAL) none / partial / full
+    'genomic_copy_flank' : 50, #(OPTIONAL) nt masked around tRNA genes in full mode
+    'extra_contigs_fasta' : "", #(OPTIONAL) additional sequences
+```
+
 Genome alignment section of the configuration file contains a parameters list passed to  aligner. Default aligner is [bowtie](https://bowtie-bio.sourceforge.net/index.shtml). User can switch aligner to [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) by filling `aligner` field with one of `"STAR"`, `"star"`, `"S"` or `"s"`. Remaining fields contain paths to bowtie or STAR indexes (generated automatically for selected aligner if left empty) and aligner parameters (filled with default settings when empty). 
 
 Section from default config is shown below.

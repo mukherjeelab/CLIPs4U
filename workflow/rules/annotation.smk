@@ -18,7 +18,7 @@ rule annotate_groups_and_clusters:
         main_annot=REF["main_annot"],
         trna_annot=REF["trna_annot"],
         repeats_annot=REF["repeats_annot"],
-        fai=REF["fai"],
+        fai=REF["ref_fai"],
         script=os.path.join(workflow.basedir, "scripts", "annot_groups_and_clusters.R"),
         categories_check="qc/annotation_categories_check.txt",
     output:

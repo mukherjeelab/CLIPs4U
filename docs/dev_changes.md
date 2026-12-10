@@ -258,6 +258,48 @@ Synthetic genome + contig, reads aligned with bowtie, PARalyzer run on variants 
 | 3 nt soft clip + recomputed MD | conversion events 32 → 12 at that site | soft clips are mis-counted |
 | same as hard clip | full count | bowtie2 `--local` must be hard-clipped before PARalyzer (Phase 3) |
 
+### 2.3 Extended reference: genome + mature small-RNA contigs
+`extended_reference: True` maps reads to the genome plus extra sequences ("contigs", `ext_*`) for
+RNAs whose mature form is not in the genome (`workflow/lib/clips4u/extref.py`,
+`rules/extended_reference.smk`, `scripts/build_extra_contigs.py`, `scripts/build_extended_genome.py`).
+
+| class (`extra_contigs`) | source | processing |
+|---|---|---|
+| `trna` | tRNA table built from GtRNAdb (high-confidence set) + genome | exons joined (introns removed), `CCA` added, `G` at -1 of tRNA-His; identical mature sequences merged, contig named after the first isodecoder |
+| `mt_trna` | `Mt_tRNA` genes of the GTF | `CCA` added |
+| `rrna45s` | RefSeq GenBank record (NR_046235.3 / NR_046233.2), `rrna45s_source` | 18S/5.8S/28S coordinates kept (mouse: mapped from BK000964.3, the RefSeq record has none) |
+| `ncrna` | GTF genes by name (5S, U1, U2, U4, U5, U6, U7, U11, U12, U4atac, U6atac, 7SL, Y RNAs, 7SK, vault RNAs, RPPH1, RMRP) | identical sequences merged; every GTF transcript with an identical sequence counts as a genomic copy |
+| user | `extra_contigs_fasta` | as given |
+
+* Genome-derived mature tRNAs were checked against GtRNAdb's own `hg38-mature-tRNAs.fa`: all 432 identical
+  (29 with introns), so the contigs come from our tRNA table + genome (consistent naming, any GtRNAdb build).
+* Genomic copies are recorded per contig (`genomic_copies.bed`: body / intron / flank) and hard-masked
+  according to `genomic_copy_masking`: `none`, `partial` (mature body → N; leader, trailer and intron kept),
+  `full` (tRNA body + intron + `genomic_copy_flank` nt → N; other classes body only). 45S copies in the
+  assembly = RepeatMasker LSU/SSU-rRNA elements + GTF 5.8S genes (GENCODE has no 18S/28S genes).
+* Layout: `resources/<genome>/extra_contigs_<set>/` (contigs.fa, contigs.tsv manifest, genomic_copies.bed)
+  and `resources/<genome>/ext_<set>_<mode>/` (genome.fa/.fai/.2bit, masked_regions.bed, bowtie/STAR index).
+  All downstream steps that need the sequence (PARalyzer 2bit, `add_conv_stats.py`, MEME, annotation
+  background) now use the mapping reference (`REF["ref_*"]`); with `extended_reference: False` nothing changes.
+* Not combinable with user-supplied `bowtie_index_dir` / `star_index_dir` (config error).
+
+GENCODE v50, all classes: 309 contigs, 39 kb –
+260 tRNA contigs from 432 genes (60 merged, largest: tRNA-Asp-GTC-2, 11 identical genes), 22 mt-tRNAs,
+45S (13,357 nt), 26 ncRNA contigs from 56 genes (e.g. all 16 RNA5S genes, RNU1-1..4 + identical variants).
+RNY5 has no gene in GENCODE v50 (→ `extra_contigs_fasta`). Masked: `partial` 194.6 kb, `full` 238.3 kb.
+Building the contigs takes ~40 s, the extended FASTA ~10 s (mode none) – the aligner index dominates.
+
+Mouse (GENCODE M39 names checked): U2 is `Rnu2-10`; U4, U5A and U6atac are not annotated; `Rmrp` has
+gene type `lncRNA` (looked up as well).
+
+Tests: `tests/test_extref.py` (mature tRNA rules, merging, intron/flank regions, masking modes, GenBank
+parsing, GTF-derived contigs, CLI, config/paths), `test_workflow_dryrun.py::test_extended_reference_dag`,
+and integration tests on a synthetic project with a 12-copy tRNA family (more than bowtie `-m 10`), an
+intron-containing tRNA and a 45S absent from the genome, run in all three masking modes:
+clusters on the contigs reproduce the contig sequence and reach the CCA end; in `none` the internal reads
+of the 12-copy family are suppressed by `-m 10`, in `partial`/`full` they map to the contig and no read
+is left on the genomic tRNA copies; partial keeps the intron, full masks intron and flanks.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

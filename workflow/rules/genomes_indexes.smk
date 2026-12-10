@@ -106,7 +106,7 @@ if not REF["bowtie_index_user"]:
 
     rule bowtie_index:
         input:
-            fasta=REF["genome"],
+            fasta=REF["ref_fasta"],
         output:
             touch(os.path.join(REF["bowtie_index"], "index.done")),
         params:
@@ -123,7 +123,7 @@ if not REF["star_index_user"]:
 
     rule star_index:
         input:
-            fasta=REF["genome"],
+            fasta=REF["ref_fasta"],
             gtf=REF["gtf"],
         output:
             touch(os.path.join(REF["star_index"], "index.done")),

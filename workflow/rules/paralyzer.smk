@@ -1,7 +1,7 @@
 rule prepare_paralyzer_ini:
     input:
         sam="ali/{sample}.aligned.mapped.sorted.sam",
-        genome_2bit=REF["genome_2bit"],
+        genome_2bit=REF["ref_2bit"],
     output:
         ini="PARalyzer/{sample}.ini",
     params:
@@ -15,7 +15,7 @@ rule run_paralyzer:
     input:
         ini="PARalyzer/{sample}.ini",
         sam="ali/{sample}.aligned.mapped.sorted.sam",
-        genome_2bit=REF["genome_2bit"],
+        genome_2bit=REF["ref_2bit"],
     output:
         distr="PARalyzer/{sample}.distribution",
         groups="PARalyzer/{sample}.groups",
@@ -52,8 +52,8 @@ rule calc_conv_stats:
         bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
         groups="PARalyzer/{sample}.groups",
         clusters="PARalyzer/{sample}.clusters",
-        genome=REF["genome"],
-        fai=REF["fai"],
+        genome=REF["ref_fasta"],
+        fai=REF["ref_fai"],
     output:
         groups="stats/{sample}_groups_conv_stats.tsv",
         clusters="stats/{sample}_clusters_conv_stats.tsv",

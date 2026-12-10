@@ -42,7 +42,7 @@ Tasks (workplan agreed 2026-12-10):
   bundled tarballs removed (see dev_changes.md, Phase 2.1).
 * 2.2 ☑ PARalyzer behaviour probes (`tests/test_paralyzer_behaviour.py`): conversions come from the MD tag,
   N in the 2bit is ignored, contig-end clusters need no padding, soft clips are mis-counted.
-* 2.3 ☐ Extended reference per `<genome_id>` + contig set + masking mode: mature nuclear tRNAs (GtRNAdb
+* 2.3 ☑ Extended reference per `<genome_id>` + contig set + masking mode: mature nuclear tRNAs (GtRNAdb
   high confidence, introns removed, +CCA, His G-1, identical sequences merged), mt-tRNAs (+CCA), 45S
   (NR_046235.3 / NR_046233.2), canonical 5S/snRNA/7SL/Y/7SK/vault/RPPH1/RMRP; no N padding.
   Genomic copies: `none` / `full` (gene ± flank → N) / `partial` (mature body → N; leader, trailer, intron kept).

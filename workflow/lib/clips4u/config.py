@@ -24,7 +24,7 @@ MOTIF_METHODS = ("meme", "dreme", "streme")
 ORGANISMS = ("hs", "mm")
 DEFAULT_GENOME_VERSION = {"hs": "50", "mm": "M39"}
 FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
-BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates")
+BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates", "extended_reference")
 STRING_KEYS = (
     "cutadapt_params1", "cutadapt_params2", "star_rem_reps_params",
     "bowtie_index_params", "bowtie_map_params", "star_index_params",
@@ -32,7 +32,7 @@ STRING_KEYS = (
     "three_prime_adapter", "five_prime_adapter", "genome_fasta", "gtf",
     "annot_rank", "rep_idx", "bowtie_index_dir", "star_index_dir",
     "resources_dir", "samplesheet", "trna_source", "rmsk_source", "chrom_alias_source",
-    "dfam_source", "rrna45s_source",
+    "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
 )
 
 
@@ -174,6 +174,33 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         )
     except (TypeError, ValueError):
         raise ConfigError("conversion_specificity_cutoff must be a number")
+
+    # extended reference (genome + mature small-RNA contigs)
+    from clips4u.extref import MASKING_MODES, parse_classes
+
+    try:
+        out["extra_contigs"] = parse_classes(out.get("extra_contigs"))
+    except ValueError as exc:
+        raise ConfigError(str(exc))
+    mode = (_as_str(out.get("genomic_copy_masking")) or "none").lower()
+    if mode not in MASKING_MODES:
+        raise ConfigError(f"genomic_copy_masking must be one of {MASKING_MODES}, got {mode!r}")
+    out["genomic_copy_masking"] = mode
+    try:
+        flank = 50 if out.get("genomic_copy_flank") in EMPTY else int(out["genomic_copy_flank"])
+    except (TypeError, ValueError):
+        raise ConfigError("genomic_copy_flank must be an integer")
+    if flank < 0:
+        raise ConfigError("genomic_copy_flank must be >= 0")
+    out["genomic_copy_flank"] = flank
+    if out["extended_reference"]:
+        if out["bowtie_index_dir"] or out["star_index_dir"]:
+            raise ConfigError("extended_reference cannot be combined with a user-supplied bowtie_index_dir / "
+                              "star_index_dir (the indexes must contain the extra contigs)")
+        if not out["extra_contigs"] and not out["extra_contigs_fasta"]:
+            raise ConfigError("extended_reference is on but extra_contigs is 'none' and no extra_contigs_fasta given")
+        if out["extra_contigs_fasta"] and not os.path.exists(out["extra_contigs_fasta"]):
+            raise ConfigError(f"extra_contigs_fasta {out['extra_contigs_fasta']} does not exist")
 
     # paths with repository defaults
     annotation_dir = os.path.join(repo_dir, "annotation", organism)

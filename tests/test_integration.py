@@ -226,3 +226,90 @@ def test_annotation_without_trna_and_repeat_sources(tmp_path):
     assert "no trna / rmsk annotation source" in res.stderr
     annot = list(csv.DictReader(open(os.path.join(info["work"], "annot", "siteA_clusters_annotated.tsv")), delimiter="\t"))
     assert annot and all(r["gene_type"] == "protein_coding" for r in annot)
+
+
+# ------------------------------------------------------------------ Phase 2.3
+def _bowtie_suppressed(work, sample):
+    err = open(os.path.join(work, "logs", "bowtie_ali", f"{sample}.err")).read()
+    for line in err.splitlines():
+        if "suppressed due to -m" in line:
+            return int(line.split(":")[1].split()[0])
+    return 0
+
+
+def _reads_on(bam, contig):
+    return int(pysam.view("-c", "-F", "4", bam, contig).strip())
+
+
+@pytest.fixture(scope="module")
+def extended_runs(tmp_path_factory):
+    """Same synthetic small-RNA project mapped with every genomic_copy_masking mode."""
+    if not have_tools(*CORE_TOOLS, "bowtie", "bowtie-build"):
+        pytest.skip("bioinformatics tools not on PATH")
+    base = str(tmp_path_factory.mktemp("extended"))
+    info = make_project(base, samples=("siteA",), small_rna=True)
+    cfg = yaml.safe_load(open(info["config"]))
+    runs = {}
+    for mode in ("none", "partial", "full"):
+        work = os.path.join(base, f"work_{mode}")
+        os.makedirs(work)
+        os.symlink(info["fastqs"]["siteA"], os.path.join(work, "siteA.fq.gz"))
+        conf = os.path.join(base, f"config_{mode}.yaml")
+        yaml.safe_dump({**cfg, "genomic_copy_masking": mode}, open(conf, "w"))
+        res = run(work, conf, ["stats/siteA_clusters_conv_stats.tsv"])
+        assert res.returncode == 0, res.stderr[-5000:]
+        runs[mode] = work
+    return info, cfg, runs
+
+
+def test_extended_reference_contigs_and_clusters(extended_runs):
+    info, cfg, runs = extended_runs
+    resources = os.path.join(cfg["resources_dir"], "custom_genome")
+    manifest = list(csv.DictReader(open(os.path.join(resources, "extra_contigs_trna-rrna45s", "contigs.tsv")),
+                                   delimiter="\t"))
+    ala = next(r for r in manifest if r["contig"] == "ext_tRNA-Ala-AGC-1")
+    assert ala["n_members"] == "12" and ala["n_genomic_copies"] == "12"
+    mature = info["small_rna"]["mature"]
+    for mode, work in runs.items():
+        ref = pysam.FastaFile(os.path.join(resources, f"ext_trna-rrna45s_{mode}", "genome.fa"))
+        for contig, seq in mature.items():
+            assert ref.fetch(contig) == seq
+        clusters = list(csv.DictReader(open(os.path.join(work, "PARalyzer", "siteA.clusters"))))
+        on = {c["Chromosome"]: c for c in clusters if c["Chromosome"].startswith("ext_")}
+        assert set(mature) <= set(on), (mode, sorted(on))
+        # cluster sequences are taken from the contigs (1-based coordinates)
+        for contig, c in on.items():
+            assert ref.fetch(contig, int(c["ClusterStart"]) - 1, int(c["ClusterEnd"])) == c["ClusterSequence"]
+        # reads ending in the CCA reach the 3' end of the tRNA contig
+        assert int(on["ext_tRNA-Ala-AGC-1"]["ClusterEnd"]) == len(mature["ext_tRNA-Ala-AGC-1"])
+        stats = list(csv.DictReader(open(os.path.join(work, "stats", "siteA_clusters_conv_stats.tsv")),
+                                    delimiter="\t"))
+        assert len(stats) == len(clusters)
+        # the ordinary binding sites are still found
+        for chrom, centre, strand in info["sites"][1:]:
+            assert any(c["Chromosome"] == chrom and c["Strand"] == strand
+                       and int(c["ClusterStart"]) - 40 <= centre <= int(c["ClusterEnd"]) + 40 for c in clusters)
+
+
+def test_masking_modes_move_reads_to_contigs(extended_runs):
+    info, cfg, runs = extended_runs
+    resources = os.path.join(cfg["resources_dir"], "custom_genome")
+    # reads PARalyzer used (the aligned SAM is a temp file)
+    bams = {m: os.path.join(w, "PARalyzer", "siteA_PARalyzer_Utilized.bam") for m, w in runs.items()}
+    ala = {m: _reads_on(b, "ext_tRNA-Ala-AGC-1") for m, b in bams.items()}
+    loci = [f"chr3:{t['start0'] + 1}-{t['start0'] + 86}" for t in info["small_rna"]["trnas"]]
+    chr3 = {m: sum(_reads_on(b, region) for region in loci) for m, b in bams.items()}  # genomic tRNA copies
+    # none: internal reads of the 12-copy family exceed bowtie -m 10 and are dropped
+    assert _bowtie_suppressed(runs["none"], "siteA") > 0
+    assert _bowtie_suppressed(runs["partial"], "siteA") == 0
+    assert ala["partial"] > ala["none"] and ala["full"] == ala["partial"]
+    assert chr3["none"] > 0 and chr3["full"] == 0
+    # masked genomes: tRNA bodies are N; partial keeps the Tyr intron, full masks it and the flanks
+    tyr = next(t for t in info["small_rna"]["trnas"] if t["name"].startswith("tRNA-Tyr"))
+    intron = (tyr["start0"] + 38, tyr["start0"] + 38 + 14)
+    for mode in ("partial", "full"):
+        chrom3 = pysam.FastaFile(os.path.join(resources, f"ext_trna-rrna45s_{mode}", "genome.fa")).fetch("chr3")
+        for t in info["small_rna"]["trnas"]:
+            assert set(chrom3[t["start0"]:t["start0"] + 38]) == {"N"}
+        assert (set(chrom3[intron[0]:intron[1]]) == {"N"}) == (mode == "full")
+        assert (chrom3[tyr["start0"] - 10:tyr["start0"]] == "N" * 10) == (mode == "full")

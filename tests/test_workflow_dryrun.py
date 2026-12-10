@@ -185,6 +185,28 @@ def test_mouse_gencode_download(project):
     assert "hg38" not in res.stdout
 
 
+def test_extended_reference_dag(project, tmp_path):
+    """extended_reference: contigs + extended genome + indexes in ext_<set>_<mode>; downstream steps
+    (PARalyzer 2bit, conversion statistics, motifs, annotation background) use the extended reference."""
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(genome_fasta="", gtf="", extended_reference=True,
+                                                 genomic_copy_masking="partial", aligner="star"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    for rule in ("fetch_rrna45s_record", "build_extra_contigs", "build_extended_genome", "faidx_extended_genome",
+                 "extended_genome_2bit", "star_index", "build_trna_table", "build_repeats_table"):
+        assert counts.get(rule) == 1, (rule, counts)
+    assert "genome_2bit" not in counts  # the plain genome's 2bit is not needed
+    gdir = f"{tmp_path}/resources/GRCh38_gencode_50"
+    out = res.stdout
+    assert "id=NR_046235.3&rettype=gb" in out
+    assert "--classes trna,mt_trna,rrna45s,ncrna --organism hs" in out
+    assert f"--mode partial --output {gdir}/ext_all_partial/genome.fa" in out
+    assert f"--genomeDir {gdir}/ext_all_partial/star_index" in out
+    assert f"--genome {gdir}/ext_all_partial/genome.fa" in out  # add_conv_stats
+    assert f"{gdir}/ext_all_partial/genome.2bit" in out  # PARalyzer input
+
+
 def test_user_supplied_annotation_sources(project, tmp_path):
     work, make_config = project
     res = snakemake(work, configfile=make_config(trna_source=str(tmp_path / "my-tRNAs.tar.gz"), rmsk_source="none"))
