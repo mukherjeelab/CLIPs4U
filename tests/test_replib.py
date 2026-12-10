@@ -135,7 +135,7 @@ def test_resolve_rep_sources_defaults(defaults, repo_dir, organism, taxon, acc):
 def test_resolve_rep_sources_overrides(defaults, repo_dir):
     src = resolve_rep_library_sources(_cfg(defaults, repo_dir, dfam_source="/x/lib.fa", rrna45s_source="none",
                                            rep_library_gene_types="none"))
-    assert src == {"dfam": {"source": "/x/lib.fa"}, "rrna45s": None, "gene_types": ""}
+    assert src == {"dfam": {"source": "/x/lib.fa"}, "rrna45s": None, "gene_types": "", "exclude_contig_rnas": False}
 
 
 def test_contig_rna_families_excluded(tmp_path):
