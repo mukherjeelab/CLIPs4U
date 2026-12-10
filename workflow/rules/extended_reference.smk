@@ -5,6 +5,7 @@
 #   ext_<set>_<mode>/genome.fa(.fai), genome.2bit, masked_regions.bed (per masking mode)
 #   ext_<set>_<mode>/bowtie_index, star_index                         (rules/genomes_indexes.smk)
 
+from clips4u.extref import EXTREF_VERSION
 from clips4u.genome import resolve_extended_sources
 
 if REF["extended"]:
@@ -70,18 +71,21 @@ if REF["extended"]:
                 --gtf-out {output.gtf} > {log} 2>&1
             """
 
+    # Expensive steps ignore input timestamps (ancient): identical contigs re-created later must not
+    # rebuild the genome and the aligner indexes. Content changes are signalled by EXTREF_VERSION.
     rule build_extended_genome:
         input:
-            genome=REF["genome"],
-            fai=REF["fai"],
-            contigs=REF["ext_contigs"],
-            copies=REF["ext_copies"],
-            script=os.path.join(workflow.basedir, "scripts", "build_extended_genome.py"),
+            genome=ancient(REF["genome"]),
+            fai=ancient(REF["fai"]),
+            contigs=ancient(REF["ext_contigs"]),
+            copies=ancient(REF["ext_copies"]),
+            script=ancient(os.path.join(workflow.basedir, "scripts", "build_extended_genome.py")),
         output:
             fasta=REF["ref_fasta"],
             masked=REF["ext_masked_bed"],
         params:
             mode=P["genomic_copy_masking"],
+            version=EXTREF_VERSION,
         log:
             os.path.join(REF["ext_dir"], "build_extended_genome.log"),
         shell:
@@ -92,7 +96,7 @@ if REF["extended"]:
 
     rule faidx_extended_genome:
         input:
-            REF["ref_fasta"],
+            ancient(REF["ref_fasta"]),
         output:
             REF["ref_fai"],
         shell:
@@ -100,7 +104,7 @@ if REF["extended"]:
 
     rule extended_genome_2bit:
         input:
-            REF["ref_fasta"],
+            ancient(REF["ref_fasta"]),
         output:
             REF["ref_2bit"],
         shell:

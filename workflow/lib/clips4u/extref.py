@@ -34,6 +34,10 @@ from collections import OrderedDict
 from clips4u.replib import RRNA_45S, gtf_transcripts, read_fasta, revcomp, transcript_sequence
 
 PREFIX = "ext_"
+#: version of the extended-reference build. The genome / index rules ignore input timestamps
+#: (``ancient``) so that re-creating identical contigs does not trigger a 1 h index rebuild;
+#: bump this when the contig sequences or the masking logic change, to force the rebuild.
+EXTREF_VERSION = "1"
 CONTIG_CLASSES = ("trna", "mt_trna", "rrna45s", "ncrna")
 MASKING_MODES = ("none", "partial", "full")
 CCA = "CCA"

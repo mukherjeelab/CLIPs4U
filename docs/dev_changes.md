@@ -386,6 +386,35 @@ exclusion switched off. The contigs therefore keep their reads by default; the f
 Tests: `test_replib.py::test_contig_rna_families_excluded`, `::test_rep_sources_follow_extended_reference`,
 `test_workflow_dryrun.py::test_rem_rep_with_extended_reference`.
 
+### Reference rebuilds are no longer triggered by timestamps alone
+Re-creating identical contigs (e.g. after adding an output to `build_extra_contigs`) gave them a newer
+mtime, and Snakemake rebuilt the extended genome and the ~50 min bowtie index. The expensive reference
+steps (`build_extended_genome`, its `.fai`/2bit, `bowtie_index`, `star_index`) now take their inputs as
+`ancient()`; instead an explicit version (`EXTREF_VERSION` in `workflow/lib/clips4u/extref.py`, "genome"
+for the plain genome) is part of their params, so bumping it forces the rebuild when the contig
+sequences or masking logic really change. Contig set and masking mode are already part of the paths.
+Test: `test_integration.py::test_identical_contigs_with_new_timestamp_do_not_rebuild_indexes`.
+
+### 2.8 Validation on real data
+**ZFP36 (SRR1046759), GENCODE v50, `extended_reference: True`, mode `none`** vs. the genome-only v50 run
+(44 min, peak 15.6 GB; the extended bowtie index took 48 min once):
+
+| | genome only | extended (none) |
+|---|---|---|
+| reads aligned / suppressed by `-m 10` | 40.82 % / 11.74 % | 40.85 % / 12.08 % |
+| clusters / filtered (> 0.6) | 2,997 / 2,382 | 2,979 / 2,367 |
+| protein-coding genes with clusters | 1,482 | 1,479 (all shared) |
+| 3'UTR clusters | 1,671 | 1,671 |
+| clusters on contigs | – | 64 (49 × 45S, 7 mt-tRNA, 7 tRNA, 1 snRNA; 49k reads) |
+| rRNA-repeat clusters (genomic rDNA copies) | 204 (129k reads) | 180 (93k reads) |
+| MEME top motifs | GC-rich (3.5e-204), ARE (2.3e-115) | GC-rich (2.0e-181), ARE (4.2e-111) |
+
+The mRNA-level result is unchanged. Of the 170 genomic clusters that disappear, 82 "lncRNA" clusters lie on
+rDNA copies (chr21 p-arm, GL000220.1, KI270733.1 – lncRNA genes overlapping rDNA) and 49 are rRNA repeats:
+their reads now go to the 45S contig. In mode `none` reads that match both the contig and many genomic
+copies are partly lost to `-m 10` (+0.34 % suppressed) – the reason for the masking modes. 25 tRNA/rRNA
+clusters were kept out of MEME (most rRNA clusters have specificity < 0.6 anyway).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

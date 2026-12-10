@@ -6,7 +6,12 @@
 # outputs live in ``resources_dir`` (default: <CLIPs4U>/resources, git-ignored)
 # and are shared between projects.
 
+from clips4u.extref import EXTREF_VERSION
 from clips4u.genome import merge_cli_params
+
+# version of the mapping reference: indexes ignore the FASTA timestamp (ancient) and are rebuilt when
+# this changes (extended reference: EXTREF_VERSION, see rules/extended_reference.smk)
+REF_VERSION = f"ext{EXTREF_VERSION}" if REF["extended"] else "genome"
 
 GENOME_LOGS = os.path.join(REF["genome_dir"], "logs")
 
@@ -106,10 +111,11 @@ if not REF["bowtie_index_user"]:
 
     rule bowtie_index:
         input:
-            fasta=REF["ref_fasta"],
+            fasta=ancient(REF["ref_fasta"]),
         output:
             touch(os.path.join(REF["bowtie_index"], "index.done")),
         params:
+            version=REF_VERSION,
             prefix=os.path.join(REF["bowtie_index"], "bwt"),
             extra=P["bowtie_index_params"].replace(",", " "),
         threads: THREADS
@@ -123,11 +129,12 @@ if not REF["star_index_user"]:
 
     rule star_index:
         input:
-            fasta=REF["ref_fasta"],
-            gtf=REF["gtf"],
+            fasta=ancient(REF["ref_fasta"]),
+            gtf=ancient(REF["gtf"]),
         output:
             touch(os.path.join(REF["star_index"], "index.done")),
         params:
+            version=REF_VERSION,
             outdir=REF["star_index"],
             extra=merge_cli_params(
                 "--runMode genomeGenerate --sjdbOverhang 100", P["star_index_params"]

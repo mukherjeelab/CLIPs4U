@@ -392,3 +392,15 @@ def test_conversion_mask_removes_snp_cluster(tmp_path):
     assert int(stats["reverted:snp:user_vcf"]) >= 60  # 120 reads, identical ones collapsed
     for chrom, centre, strand in info["sites"]:
         assert _clusters_at(str(work2), "siteA", chrom, centre - 40, centre + 40), (chrom, centre)
+
+
+def test_identical_contigs_with_new_timestamp_do_not_rebuild_indexes(extended_runs):
+    """Re-created (identical) contigs must not trigger a rebuild of the extended genome / index."""
+    info, cfg, runs = extended_runs
+    cdir = os.path.join(cfg["resources_dir"], "custom_genome", "extra_contigs_trna-rrna45s")
+    for name in ("contigs.fa", "genomic_copies.bed"):
+        os.utime(os.path.join(cdir, name))  # newer than genome.fa / index
+    conf = os.path.join(os.path.dirname(runs["none"]), "config_none.yaml")
+    res = run(runs["none"], conf, ["stats/siteA_clusters_conv_stats.tsv"], "--dry-run")
+    assert res.returncode == 0, res.stderr
+    assert "Nothing to be done" in res.stdout + res.stderr, res.stdout[-3000:]
