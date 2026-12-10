@@ -64,7 +64,15 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
 1. ☐ bowtie2 as a third aligner: `--end-to-end` first. `--local` only with soft clips converted to hard
    clips (+ MD recomputed) before PARalyzer – Phase 2.2 showed soft clips are mis-counted.
 2. ☐ Aligner settings exposed consistently (mismatches, multimappers) for bowtie / bowtie2 / STAR.
-3. ☐ Conversion-aware option (allow extra T>C mismatches; evaluate HISAT-3N-like approach).
+3. ☐ Conversion-aware alignment, three approaches compared against bowtie `-v 1`:
+   a. bowtie post-filter: `-v 2/3 -a`, keep hits whose extra mismatches are T>C (read orientation),
+      ≤1 other mismatch; multimapper counting moved after the filter (no new aligner).
+   b. SLAM-seq-style asymmetric scoring (NextGenMap / Slamdunk): T>C cheap, all other mismatches full
+      penalty; 4-letter alphabet keeps uniqueness. Must run end-to-end or hard-clip + recompute MD.
+   c. HISAT-3N 3-letter alignment (reference point; `--no-softclip`; check MD vs original reference).
+   Evaluation: simulated reads with known origin + ZFP36 + La/SSB – rescued multi-conversion reads,
+   reads lost to multimapping, copy/pseudogene assignment, cluster changes. Ideas to reuse: Slamdunk
+   multimapper rescue within one locus/identical copies, GRAND-SLAM-like conversion-rate mixture model.
 
 ## Phase 4 – Reference/aligner experiment ☐
 Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask} ×
