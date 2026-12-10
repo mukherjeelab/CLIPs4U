@@ -10,9 +10,12 @@ bowtie ``-a``) are reduced here to what PARalyzer gets from bowtie ``-v N -m M -
 * mismatch limit from the MD tag; optionally conversion-aware: conversions (T>C in read
   orientation) are counted separately and allowed up to ``max_conversions``;
 * best stratum: fewest non-conversion mismatches, then fewest conversions;
+* optional length budget: reads whose best alignment has more mismatches (incl. conversions) than
+  allowed for their length are rejected (``15:0,20:2,26:3``);
 * multimapper cap: reads with more than ``max_multimappers`` best alignments are suppressed;
   when the aligner was asked for ``report_limit`` alignments and returned that many, the read is
-  suppressed too (the hit list may be incomplete);
+  suppressed too (the hit list may be incomplete) - unless the aligner lists hits best-first by total
+  mismatches (bowtie ``--best``) and the unlisted hits provably cannot reach the best stratum;
 * one alignment per read is kept, chosen pseudo-randomly but reproducibly (hash of the read name),
   so ties are not resolved by reference order; NH:i is set to the number of best alignments.
 """
@@ -45,12 +48,40 @@ class Policy:
     conversion: str | None = None  # conversion-aware mode, e.g. "T>C"
     max_conversions: int = 0
     report_limit: int = 0  # alignments requested from the aligner (0: unlimited / unknown)
+    #: the aligner lists hits best-first by total mismatches (bowtie --best): a full hit list then
+    #: still proves the best stratum complete when the worst listed hit has more mismatches
+    best_first: bool = False
+    #: ((min_length, max_total_mismatches), ...) ascending: mismatches incl. conversions allowed in the
+    #: best alignment of a read of that aligned length (short reads with mismatches are often misplaced)
+    length_budget: tuple = ()
 
     def __post_init__(self):
         if self.soft_clips not in SOFT_CLIP_POLICIES:
             raise ValueError(f"soft_clips must be one of {SOFT_CLIP_POLICIES}, got {self.soft_clips!r}")
         if self.conversion is not None and self.conversion not in CONVERSION_BASES:
             raise ValueError(f"unknown conversion {self.conversion!r}")
+
+
+def parse_length_budget(text: str) -> tuple:
+    """``"15:0,20:2,26:3"`` -> ((15, 0), (20, 2), (26, 3))."""
+    if not text:
+        return ()
+    pairs = []
+    for item in text.replace(";", ",").split(","):
+        length, n = item.split(":")
+        pairs.append((int(length), int(n)))
+    return tuple(sorted(pairs))
+
+
+def budget_for(length: int, budget: tuple):
+    """Allowed mismatches for an aligned length (``None``: no limit; shorter than all keys: 0)."""
+    if not budget:
+        return None
+    allowed = 0
+    for min_len, n in budget:
+        if length >= min_len:
+            allowed = n
+    return allowed
 
 
 def mismatch_bases(read):
@@ -140,6 +171,20 @@ def evaluate(read, policy: Policy):
     return (other, conv), note
 
 
+def complete_best_stratum(mapped, best, policy: Policy) -> bool:
+    """For a full, best-first (by total mismatches) hit list: can an unlisted hit have a key <= best?
+
+    Unlisted hits have at least ``t_max`` mismatches (the worst listed). A hit with key (o, c) <= best
+    has o < o* (any c <= max_conversions) or o == o* and c <= c*; all such hits have fewer than
+    ``t_max`` mismatches - and were therefore listed - when t_max > o* + c* and t_max > o* - 1 + K.
+    """
+    t_max = max(len(mismatch_bases(r)) for r in mapped)
+    o, c = best
+    if t_max <= o + c:
+        return False
+    return o == 0 or t_max > o - 1 + policy.max_conversions
+
+
 def pick(name: str, n: int) -> int:
     """Reproducible pseudo-random index in ``range(n)`` for a read."""
     return zlib.crc32(name.encode()) % n if n > 1 else 0
@@ -171,7 +216,15 @@ def select(group, policy: Policy, stats: Counter):
         return None
     best = min(k for k, _ in valid)
     tied = [r for k, r in valid if k == best]
-    if len(tied) > policy.max_multimappers or (policy.report_limit and len(mapped) >= policy.report_limit):
+    truncated = bool(policy.report_limit) and len(mapped) >= policy.report_limit
+    if truncated and policy.best_first and complete_best_stratum(mapped, best, policy):
+        truncated = False
+    allowed = budget_for(tied[0].query_alignment_length, policy.length_budget)
+    if allowed is not None and sum(best) > allowed:
+        stats["rejected"] += 1
+        stats["rejected_length_budget"] += 1
+        return None
+    if len(tied) > policy.max_multimappers or truncated:
         stats["suppressed_multimapper"] += 1
         return None
     keep = tied[pick(group[0].query_name, len(tied))]
@@ -203,7 +256,7 @@ def grouped(records):
 
 STATS_ORDER = ("reads", "aligned", "aligned_unique", "aligned_multi", "unaligned", "suppressed_multimapper",
                "rejected", "rejected_soft_clip", "rejected_indel", "rejected_mismatches", "rejected_conversions",
-               "rejected_too_short", "alignments_hard_clipped")
+               "rejected_too_short", "rejected_length_budget", "alignments_hard_clipped")
 
 
 def write_stats(stats: Counter, path: str):

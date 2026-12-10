@@ -40,7 +40,7 @@ STRING_KEYS = (
     "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
     "snp_source", "snp_vcf", "mask_bed", "modification_source",
     "bowtie2_index_dir", "bowtie2_index_params", "bowtie2_map_params", "soft_clipping",
-    "hisat3n_map_params", "ngm_map_params",
+    "hisat3n_map_params", "ngm_map_params", "mismatch_length_budget",
 )
 
 
@@ -174,6 +174,15 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     if clip not in SOFT_CLIP_POLICIES:
         raise ConfigError(f"soft_clipping must be one of {SOFT_CLIP_POLICIES}, got {clip!r}")
     out["soft_clipping"] = clip
+    if out["mismatch_length_budget"]:
+        from clips4u.alnselect import parse_length_budget
+
+        try:
+            budget = parse_length_budget(out["mismatch_length_budget"])
+        except ValueError:
+            raise ConfigError("mismatch_length_budget must look like '15:0,20:2,26:3' "
+                              "(min read length:max mismatches incl. conversions)")
+        out["mismatch_length_budget"] = ",".join(f"{a}:{b}" for a, b in budget)
 
     # organism / genome
     organism = _as_str(out.get("organism")).strip().lower() or "hs"

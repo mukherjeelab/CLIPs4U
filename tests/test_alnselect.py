@@ -154,3 +154,36 @@ def test_hard_clip_shapes(cigar, seq_len, expect_cigar, expect_seq):
     r = seg(seq=seq, cigar=cigar, md=None)
     to_hard_clips(r)
     assert r.cigarstring == expect_cigar and r.query_sequence == seq[expect_seq[0]:expect_seq[1]]
+
+
+def test_full_best_first_list_with_complete_best_stratum_is_kept():
+    # 21 hits requested and returned; the best (0 mismatches) is unique, the worst listed have 2
+    # mismatches -> no unlisted hit can be as good: keep (bowtie --best ordering)
+    hits = [seg(pos=100)] + [seg(seq="TCGTACGTACGTACGTACGA", md="0A18T0", pos=200 + 20 * i) for i in range(20)]
+    pol = dict(max_mismatches=2, max_multimappers=10, report_limit=21)
+    assert select(hits, Policy(**pol), Counter()) is None  # not best-first: conservative
+    keep = select(hits, Policy(**pol, best_first=True), Counter())
+    assert keep is not None and keep.reference_start == 100
+    # all listed hits in the best stratum: unlisted ones may tie -> suppressed
+    same = [seg(pos=100 + 20 * i) for i in range(21)]
+    assert select(same, Policy(**pol, best_first=True), Counter()) is None
+    # conversion-aware: best key (1 other, 0 conv); a key (0, c<=K) hit could be unlisted at t_max=2
+    # when K >= 2 -> conservative; with K = 0 the list is complete
+    one = seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=100)
+    rest = [seg(seq="TCGTACGTACGTACGTACGA", md="0A18T0", pos=200 + 20 * i) for i in range(20)]
+    aware = dict(max_mismatches=2, max_multimappers=10, report_limit=21, best_first=True, conversion="T>C")
+    assert select([one] + rest, Policy(**aware, max_conversions=2), Counter()) is None
+    assert select([one] + rest, Policy(**aware, max_conversions=0), Counter()) is not None
+
+
+def test_length_budget():
+    from clips4u.alnselect import budget_for, parse_length_budget
+    b = parse_length_budget("20:2,15:0,26:3")
+    assert b == ((15, 0), (20, 2), (26, 3))
+    assert budget_for(14, b) == 0 and budget_for(19, b) == 0 and budget_for(20, b) == 2 and budget_for(40, b) == 3
+    assert budget_for(18, ()) is None
+    short_mm = seg(seq="ACGTTCGTACGTACGTAC", md="4A13", cigar="18M")
+    st = Counter()
+    assert select([short_mm], Policy(length_budget=b), st) is None and st["rejected_length_budget"] == 1
+    assert select([seg(seq="ACGTTCGTACGTACGTACGT", md="4A15")], Policy(length_budget=b), Counter()) is not None
+    assert select([seg(seq="ACGTACGTACGTACGTAC", md="18", cigar="18M")], Policy(length_budget=b), Counter())

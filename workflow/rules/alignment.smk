@@ -1,5 +1,5 @@
 from clips4u.aligners import (bowtie2_params, bowtie_params, conversion_aware, hisat3n_params, ngm_params,
-                              select_args, star_params)
+                              select_args, star_params, uses_selection)
 
 SELECT_SCRIPT = os.path.join(workflow.basedir, "scripts", "select_alignments.py")
 
@@ -117,7 +117,7 @@ elif P["aligner"] == "ngm":
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """
 
-elif conversion_aware(P):
+elif uses_selection(P):
 
     rule genome_alignment_bowtie:
         # experimental (Phase 3.3a): all alignments with up to max_mismatches + max_conversions

@@ -99,7 +99,7 @@ def test_conversion_aware_bowtie(defaults, repo_dir):
     assert p.split() == ["-v", "3", "--best", "-S", "-k", "21"] or set(p.split()) == {"-v", "3", "--best", "-S", "-k", "21"}
     assert "-m" not in p.split() and "--strata" not in p.split()
     sel = select_args(c)
-    assert "--conversion 'T>C' --max-conversions 2" in sel and "--max-mismatches 1" in sel
+    assert "--conversion 'T>C' --max-conversions 2" in sel and "--max-mismatches 1" in sel and "--best-first" in sel
     with pytest.raises(ConfigError, match="at most 3 mismatches"):
         cfg(defaults, repo_dir, conversion_aware=True, max_conversions=3)
     assert "--max-conversions 1" in select_args(cfg(defaults, repo_dir, conversion_aware=True, max_mismatches=2))

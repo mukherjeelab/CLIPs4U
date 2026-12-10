@@ -242,7 +242,7 @@ def star_params(cfg: Mapping[str, Any]) -> str:
 
 def uses_selection(cfg: Mapping[str, Any]) -> bool:
     return cfg["aligner"] in SELECTING or cfg["aligner"] == "star" or (
-        cfg["aligner"] == "bowtie" and conversion_aware(cfg))
+        cfg["aligner"] == "bowtie" and (conversion_aware(cfg) or bool(cfg.get("mismatch_length_budget"))))
 
 
 def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
@@ -253,10 +253,16 @@ def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
     common = f"--soft-clips {cfg['soft_clipping']} --min-aligned-length {min_len}"
     if aligner == "star":
         args = f"--max-mismatches 1000000 --max-multimappers 1000000 {common}"
+        if cfg.get("mismatch_length_budget"):
+            args += f" --length-budget {cfg['mismatch_length_budget']}"
         return args + ("" if cfg.get("allow_indels") is False else " --allow-indels")
     s = settings({**cfg, "aligner": aligner})
     args = (f"--max-mismatches {s['max_mismatches']} --max-multimappers {s['max_multimappers']} "
             f"--report-limit {s['report_limit']} {common}")
+    if cfg.get("mismatch_length_budget"):
+        args += f" --length-budget {cfg['mismatch_length_budget']}"
+    if aligner == "bowtie":
+        args += " --best-first"  # bowtie -k ... --best lists hits by increasing mismatches
     if s["conversion_aware"]:
         # quoted: "T>C" would otherwise be a shell redirection
         args += f" --conversion '{cfg['CONVERSION']}' --max-conversions {s['max_conversions']}"

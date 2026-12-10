@@ -18,7 +18,8 @@ from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
-from clips4u.alnselect import SOFT_CLIP_POLICIES, Policy, grouped, select, write_stats  # noqa: E402
+from clips4u.alnselect import (SOFT_CLIP_POLICIES, Policy, grouped, parse_length_budget, select,  # noqa: E402
+                               write_stats)
 
 
 def main(argv=None) -> int:
@@ -36,6 +37,10 @@ def main(argv=None) -> int:
     ap.add_argument("--min-aligned-length", type=int, default=15)
     ap.add_argument("--conversion", help="conversion-aware mode, e.g. T>C")
     ap.add_argument("--max-conversions", type=int, default=0)
+    ap.add_argument("--length-budget", default="",
+                    help="min_length:max_mismatches pairs, e.g. 15:0,20:2,26:3 (mismatches incl. conversions)")
+    ap.add_argument("--best-first", action="store_true",
+                    help="the aligner lists hits best-first by total mismatches (bowtie --best)")
     args = ap.parse_args(argv)
 
     import pysam
@@ -43,7 +48,8 @@ def main(argv=None) -> int:
     policy = Policy(max_mismatches=args.max_mismatches, max_multimappers=args.max_multimappers,
                     soft_clips=args.soft_clips, allow_indels=args.allow_indels,
                     min_aligned_length=args.min_aligned_length, conversion=args.conversion,
-                    max_conversions=args.max_conversions, report_limit=args.report_limit)
+                    max_conversions=args.max_conversions, report_limit=args.report_limit,
+                    best_first=args.best_first, length_budget=parse_length_budget(args.length_budget))
     stats = Counter()
     with pysam.AlignmentFile(args.input, "r") as inp, \
             pysam.AlignmentFile(args.output, "wh", template=inp) as out:
