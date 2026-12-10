@@ -435,7 +435,7 @@ modes** (192 M reads, 9.0 M distinct after collapsing; 14 cores, peak 15.7 GB; e
 | tRNA reads on genomic tRNA genes | 68.56 M (708 cl.) | 2.39 M (191) | 2.38 M (177) | 2.39 M (191) |
 | 5S rRNA reads (genome / contig) | 0.83 M / – | 17.21 M / 0.46 M | 17.21 M / 0.46 M | 17.21 M / 0.46 M |
 | 18S reads on the 45S contig | 63 k | 1.05 M | 1.05 M | 0.82 M |
-| wall time | 3 h 07 (MEME uncapped) | 1 h 46 | 1 h 48 | 56 min |
+| wall time | 3 h 07 (MEME uncapped, stopped) | 1 h 46 | 1 h 48 | 56 min |
 
 Findings:
 * **La reads at tRNA genes are mostly pre-tRNAs.** Of the reads at high-confidence genomic tRNA genes in
@@ -456,7 +456,8 @@ Findings:
   changed: 21,641 conversions reverted at modification sites, 3,155 at dbSNP T/C sites. T>C events on
   the tRNA contigs drop by 27 % (6.93 → 5.05 M), 18S reads in clusters 1.05 → 0.82 M; clusters 13,228 →
   13,165. mRNA/lncRNA clusters are essentially unchanged.
-* **Motifs** (non-tRNA/rRNA clusters, ~11.2–11.4 k sequences): Alu (CCTGGGCAACATRGYGARACCC,
+* **Motifs** (non-tRNA/rRNA clusters, ~11.2–11.4 k sequences; `none` top 3: Alu 7.5e-217, Alu 1.0e-190,
+  Alu 1.7e-168 – identical to the first three of the uncapped run): Alu (CCTGGGCAACATRGYGARACCC,
   TGGCTCACGCCTGTAATCCCAG) dominates in all modes, consistent with La binding Pol III-transcribed Alu RNAs;
   5S rRNA sequence (CTAAGCAGGGTCGGGCCTGGTTAGTACTTGG) and tRNA D/T-arm motifs appear because 5S/tRNA
   fragments inside lncRNA / protein-coding genes are annotated with the gene (higher rank), not as repeat,
