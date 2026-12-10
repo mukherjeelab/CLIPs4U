@@ -215,7 +215,7 @@ sequence did not change); only the annotation differs:
 * `test_out/` was refreshed with this run (paths in `final_config.json` replaced by placeholders; its `rep_idx`
   value predates Phase 2.1 and was unused, `rem_rep: false`). `metadata.json` is no longer produced.
 
-## Phase 2 – mature small-RNA reference and false-conversion masking (in progress)
+## Phase 2 – mature small-RNA reference and false-conversion masking
 
 ### 2.1 Repeat / abundant-RNA filter library rebuilt from primary sources
 The bundled `annotation/{hs,mm}/rep_idx.tar.gz` (STAR indexes of an undocumented `hg38rep_rRNA.fa`,
@@ -390,10 +390,16 @@ Tests: `test_replib.py::test_contig_rna_families_excluded`, `::test_rep_sources_
 Re-creating identical contigs (e.g. after adding an output to `build_extra_contigs`) gave them a newer
 mtime, and Snakemake rebuilt the extended genome and the ~50 min bowtie index. The expensive reference
 steps (`build_extended_genome`, its `.fai`/2bit, `bowtie_index`, `star_index`) now take their inputs as
-`ancient()`; instead an explicit version (`EXTREF_VERSION` in `workflow/lib/clips4u/extref.py`, "genome"
-for the plain genome) is part of their params, so bumping it forces the rebuild when the contig
-sequences or masking logic really change. Contig set and masking mode are already part of the paths.
-Test: `test_integration.py::test_identical_contigs_with_new_timestamp_do_not_rebuild_indexes`.
+`ancient()`. Real content changes are signalled by `EXTREF_VERSION` (`workflow/lib/clips4u/extref.py`):
+from version 2 on it is part of the reference directory name (`ext_<set>_<mode>_v2`), so a bump builds a
+new reference next to the old one. (A first version passed it as a rule param; adding or removing a param
+counts as a params change in Snakemake and invalidated every existing reference once, so it was moved
+into the path.) Contig set and masking mode are already part of the paths.
+`prepare_paralyzer_ini` likewise received the whole config as params, so any config change (e.g. the
+MEME settings) re-ran PARalyzer and, the alignment SAM being temporary, the alignment; it now gets only
+the ini keys (`clips4u.paralyzer.ini_config`).
+Tests: `test_integration.py::test_identical_contigs_with_new_timestamp_do_not_rebuild_indexes`,
+`test_paralyzer_ini.py::test_ini_config_is_sufficient_and_ignores_other_keys`.
 
 ### 2.8 Validation on real data
 **ZFP36 (SRR1046759), GENCODE v50, `extended_reference: True`, mode `none`** vs. the genome-only v50 run
@@ -415,6 +421,53 @@ their reads now go to the 45S contig. In mode `none` reads that match both the c
 copies are partly lost to `-m 10` (+0.34 % suppressed) – the reason for the masking modes. 25 tRNA/rRNA
 clusters were kept out of MEME (most rRNA clusters have specificity < 0.6 anyway).
 
+**La/SSB (SRR5312298, RNase T1, Gogakos et al. 2017), GENCODE v50, extended reference, all masking
+modes** (192 M reads, 9.0 M distinct after collapsing; 14 cores, peak 15.7 GB; extended bowtie index
+~45 min per masking mode, `partial_mask` reuses the `partial` index). MEME was capped at 3 motifs
+(`-nmotifs 3`): with `-evt 0.05` the `none` run was still finding motifs at E < 1e-60 after 11 motifs /
+100 min.
+
+| | none | partial | full | partial + mask |
+|---|---|---|---|---|
+| distinct reads aligned / suppressed by `-m 10` | 29.68 % / 4.99 % | 23.89 % / 3.81 % | 23.68 % / 3.81 % | 23.89 % / 3.81 % |
+| clusters | 13,810 | 13,228 | 12,990 | 13,165 |
+| tRNA reads on mature contigs | 4.29 M (284 cl.) | 14.60 M (282) | 14.60 M (282) | 14.59 M (281) |
+| tRNA reads on genomic tRNA genes | 68.56 M (708 cl.) | 2.39 M (191) | 2.38 M (177) | 2.39 M (191) |
+| 5S rRNA reads (genome / contig) | 0.83 M / – | 17.21 M / 0.46 M | 17.21 M / 0.46 M | 17.21 M / 0.46 M |
+| 18S reads on the 45S contig | 63 k | 1.05 M | 1.05 M | 0.82 M |
+| wall time | 3 h 07 (MEME uncapped) | 1 h 46 | 1 h 48 | 56 min |
+
+Findings:
+* **La reads at tRNA genes are mostly pre-tRNAs.** Of the reads at high-confidence genomic tRNA genes in
+  mode `none` (67.3 M, read-weighted), 73.3 % extend into the 3' trailer, 13.7 % into the 5' leader,
+  10.4 % lie in the body and 2.6 % in the flanks only – as expected for La, which binds the 3' UUU of
+  nascent Pol III transcripts.
+* **Masking the genomic copies destroys this signal.** `partial` masks the tRNA bodies: reads spanning
+  body + trailer/leader no longer align anywhere (the contigs end in CCA), 0.52 M distinct reads become
+  unaligned (29.7 → 23.9 %), and only flank-only reads (1.75 M) stay at the genomic loci. `full` (body +
+  intron + flank) additionally removes those; otherwise it is identical to `partial`. The mature contigs
+  gain 4.3 → 14.6 M reads (reads that in `none` went to a random genomic copy).
+* **5S rRNA: masking unmasks pseudogene assignment.** In `none` 5S reads hit the identical RNA5S copies
+  (> 10) and are suppressed by `-m 10`. With the copies masked they are kept, but are distributed at
+  random between the 5S contig (0.46 M) and unmasked partial 5S copies / pseudogenes (RepeatMasker "5S",
+  non-identical RNA5S genes): one chr6 fragment matching the 3' half of 5S collects 8.6 M reads,
+  RNA5S9 4.0 M. Copy masking only covers identical copies of the contig sequence.
+* **Conversion mask (`partial_mask`, MODOMICS + dbSNP common).** 24,796 of 1.81 M alignments (1.4 %)
+  changed: 21,641 conversions reverted at modification sites, 3,155 at dbSNP T/C sites. T>C events on
+  the tRNA contigs drop by 27 % (6.93 → 5.05 M), 18S reads in clusters 1.05 → 0.82 M; clusters 13,228 →
+  13,165. mRNA/lncRNA clusters are essentially unchanged.
+* **Motifs** (non-tRNA/rRNA clusters, ~11.2–11.4 k sequences): Alu (CCTGGGCAACATRGYGARACCC,
+  TGGCTCACGCCTGTAATCCCAG) dominates in all modes, consistent with La binding Pol III-transcribed Alu RNAs;
+  5S rRNA sequence (CTAAGCAGGGTCGGGCCTGGTTAGTACTTGG) and tRNA D/T-arm motifs appear because 5S/tRNA
+  fragments inside lncRNA / protein-coding genes are annotated with the gene (higher rank), not as repeat,
+  and so are not excluded by `motif_exclude_small_rna`.
+
+Consequences (for Phase 4): genomic-copy masking must not be the default – for precursor-binding
+proteins it removes most of the biology. Mode `none` keeps pre-tRNA reads; what is missing is a
+contig-preferring assignment among equally good hits (instead of masking) and an exclusion/handling of
+5S and other partial pseudogene copies. The conversion mask is cheap (+1.4 % alignments touched) and
+removes modification-driven T>C on tRNAs/rRNAs without affecting mRNA clusters.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
@@ -426,3 +479,8 @@ clusters were kept out of MEME (most rRNA clusters have specificity < 0.6 anyway
   `tests/make_synthetic_project.py`.
 * Scientific extensions discussed in the review (conversion-aware alignment, replicate handling,
   background models, alternative peak callers) are not part of this branch yet.
+* Genomic-copy masking removes pre-tRNA (leader/trailer) reads and moves 5S reads onto partial
+  pseudogene copies (La/SSB, 2.8); a contig-preferring multimapper assignment is to be evaluated in
+  Phase 4 instead.
+* `motif_exclude_small_rna` uses the cluster's best annotation: tRNA/5S fragments inside genes are not
+  excluded (could use overlap with `small_rna_regions.bed`).

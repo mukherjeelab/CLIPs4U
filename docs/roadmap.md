@@ -26,7 +26,7 @@ Done; see [dev_changes.md](dev_changes.md). Validated on synthetic data and on t
 4. ☑ Re-run ZFP36 on v50 with the new annotation and compare with the v45 run; `test_out/` refreshed
    (unannotated clusters 471 → 199; 103 rRNA-derived clusters on rDNA scaffolds now recognised).
 
-## Phase 2 – Mature small-RNA reference and false-conversion masking ◐
+## Phase 2 – Mature small-RNA reference and false-conversion masking ☑
 Design decisions (agreed):
 * tRNA/rRNA-derived reads are **kept and analysed by default**; discarding them is an opt-in config switch.
   Report them in their own section (tRNAs aggregated by isotype/anticodon, rRNA by 18S/5.8S/28S/ETS/ITS);
@@ -55,7 +55,9 @@ Tasks (workplan agreed 2026-12-10):
   done (a) by reverting masked conversions in the SAM before PARalyzer and/or (b) in `add_conv_stats.py`.
 * 2.6 ☑ `discard_small_rna` (default false); tRNA/rRNA report section; motifs on non-tRNA/rRNA clusters.
 * 2.7 ☑ Repeat filter vs. contigs: contigs keep reads by default; warn when `rem_rep` would remove them.
-* 2.8 ☐ Validation: ZFP36 regression and a La/SSB (SRR5312298) run with every masking mode.
+* 2.8 ☑ Validation: ZFP36 regression (mRNA result unchanged) and La/SSB (SRR5312298) with every masking
+  mode – copy masking loses pre-tRNA reads (73 % of tRNA-gene reads extend into the trailer) and mis-assigns
+  5S reads to pseudogenes; conversion mask touches 1.4 % of alignments (see dev_changes.md).
 
 Defaults chosen: `extended_reference` off until Phase 4; dbSNP MAF ≥ 1 %; MODOMICS positions transferred
 to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S unit (not the full rDNA repeat).
@@ -75,7 +77,8 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
    multimapper rescue within one locus/identical copies, GRAND-SLAM-like conversion-rate mixture model.
 
 ## Phase 4 – Reference/aligner experiment ☐
-Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask} ×
+Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask,
++ contigs no mask with contig-preferring multimapper assignment} ×
 {bowtie -v1/-v2, bowtie2 end-to-end/local, STAR mismatch settings}.
 * Simulated reads with ground truth: mature tRNAs (CCA, spliced, His G-1), pre-tRNAs (leader, trailer
   incl. oligo-U, intron), rRNA (mature and spacers), snRNA/7SL/Y RNA from functional copies vs

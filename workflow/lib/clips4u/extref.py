@@ -36,7 +36,8 @@ from clips4u.replib import RRNA_45S, gtf_transcripts, read_fasta, revcomp, trans
 PREFIX = "ext_"
 #: version of the extended-reference build. The genome / index rules ignore input timestamps
 #: (``ancient``) so that re-creating identical contigs does not trigger a 1 h index rebuild;
-#: bump this when the contig sequences or the masking logic change, to force the rebuild.
+#: bump this when the contig sequences or the masking logic change, to force the rebuild
+#: (from "2" on the version is part of the reference directory name, ``ext_<set>_<mode>_v2``).
 EXTREF_VERSION = "1"
 CONTIG_CLASSES = ("trna", "mt_trna", "rrna45s", "ncrna")
 MASKING_MODES = ("none", "partial", "full")

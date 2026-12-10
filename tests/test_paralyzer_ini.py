@@ -1,7 +1,7 @@
 import pytest
 
 from clips4u.config import merge_config, normalize_config
-from clips4u.paralyzer import render_ini
+from clips4u.paralyzer import ini_config, render_ini
 
 
 def _cfg(defaults, repo_dir, **kw):
@@ -48,3 +48,15 @@ def test_ini_missing_parameter(defaults, repo_dir):
     cfg["BANDWIDTH"] = ""
     with pytest.raises(ValueError, match="BANDWIDTH"):
         render_ini(cfg, sam="/s.sam", genome_2bit="/g.2bit", out_prefix="/o")
+
+
+@pytest.mark.parametrize("kw", [{}, {"use_pcr_duplicates": True},
+                                {"signal_extension": "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL",
+                                 "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL": 4}])
+def test_ini_config_is_sufficient_and_ignores_other_keys(defaults, repo_dir, kw):
+    """The rule passes only ini_config(P) as params: same ini, and e.g. motif settings do not rerun PARalyzer."""
+    cfg = _cfg(defaults, repo_dir, **kw)
+    args = dict(sam="/s.sam", genome_2bit="/g.2bit", out_prefix="/o")
+    assert render_ini(ini_config(cfg), **args) == render_ini(cfg, **args)
+    other = {**cfg, "motif_enrichment_params": "-nmotifs 3", "mask_conversions": True}
+    assert ini_config(other) == ini_config(cfg)

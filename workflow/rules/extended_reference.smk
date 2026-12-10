@@ -5,7 +5,6 @@
 #   ext_<set>_<mode>/genome.fa(.fai), genome.2bit, masked_regions.bed (per masking mode)
 #   ext_<set>_<mode>/bowtie_index, star_index                         (rules/genomes_indexes.smk)
 
-from clips4u.extref import EXTREF_VERSION
 from clips4u.genome import resolve_extended_sources
 
 if REF["extended"]:
@@ -72,7 +71,9 @@ if REF["extended"]:
             """
 
     # Expensive steps ignore input timestamps (ancient): identical contigs re-created later must not
-    # rebuild the genome and the aligner indexes. Content changes are signalled by EXTREF_VERSION.
+    # rebuild the genome and the aligner indexes. Content changes are signalled by EXTREF_VERSION,
+    # which is part of the reference directory name (not a param: a new param would invalidate
+    # every existing reference once).
     rule build_extended_genome:
         input:
             genome=ancient(REF["genome"]),
@@ -85,7 +86,6 @@ if REF["extended"]:
             masked=REF["ext_masked_bed"],
         params:
             mode=P["genomic_copy_masking"],
-            version=EXTREF_VERSION,
         log:
             os.path.join(REF["ext_dir"], "build_extended_genome.log"),
         shell:

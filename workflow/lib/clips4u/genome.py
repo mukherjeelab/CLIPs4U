@@ -237,11 +237,13 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     }
     # mapping reference: the genome, or genome + mature small-RNA contigs (rules/extended_reference.smk)
     if cfg.get("extended_reference"):
-        from clips4u.extref import contig_set_tag
+        from clips4u.extref import EXTREF_VERSION, contig_set_tag
 
         tag = contig_set_tag(cfg["extra_contigs"], bool(cfg.get("extra_contigs_fasta")))
         cdir = os.path.join(gdir, f"extra_contigs_{tag}")
-        rdir = os.path.join(gdir, f"ext_{tag}_{cfg['genomic_copy_masking']}")
+        # version suffix from v2 on: a bumped EXTREF_VERSION gives a new directory -> rebuild
+        vsuffix = "" if EXTREF_VERSION == "1" else f"_v{EXTREF_VERSION}"
+        rdir = os.path.join(gdir, f"ext_{tag}_{cfg['genomic_copy_masking']}{vsuffix}")
         paths.update({
             "extended": True,
             "ext_contigs_dir": cdir,

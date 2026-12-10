@@ -16,6 +16,14 @@ NUMERIC_KEYS = (
     "MINIMUM_READ_LENGTH",
     "MAXIMUM_NUMBER_OF_NON_CONVERSION_MISMATCHES",
 )
+#: every config key the ini depends on (rule params: other config changes must not rerun PARalyzer)
+INI_KEYS = NUMERIC_KEYS + ("CONVERSION", "signal_extension", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL",
+                           "use_pcr_duplicates")
+
+
+def ini_config(cfg: Mapping[str, Any]) -> dict:
+    """The part of the workflow config used by :func:`render_ini`."""
+    return {k: cfg.get(k) for k in INI_KEYS}
 
 
 def signal_extension_line(cfg: Mapping[str, Any]) -> str:

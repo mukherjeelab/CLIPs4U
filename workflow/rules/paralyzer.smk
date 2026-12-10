@@ -1,3 +1,6 @@
+from clips4u.paralyzer import ini_config
+
+
 rule prepare_paralyzer_ini:
     input:
         sam=paralyzer_sam,
@@ -5,7 +8,7 @@ rule prepare_paralyzer_ini:
     output:
         ini="PARalyzer/{sample}.ini",
     params:
-        cfg=P,
+        cfg=ini_config(P),
         out_prefix="PARalyzer/{sample}",
     script:
         "../scripts/write_paralyzer_ini.py"
