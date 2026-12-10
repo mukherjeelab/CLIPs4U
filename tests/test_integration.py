@@ -332,3 +332,63 @@ def test_full_workflow_with_extended_reference(tmp_path):
     assert "all gene types are ranked" in open(os.path.join(work, "qc", "annotation_categories_check.txt")).read()
     report = open(os.path.join(work, "final_report.html")).read()
     assert "Quitting from" not in report and "## Error" not in report
+    # tRNA / rRNA summary (Phase 2.6) and motif input without tRNA / rRNA clusters
+    trna = list(csv.DictReader(open(os.path.join(work, "small_rna", "siteA_trna_isotypes.tsv")), delimiter="\t"))
+    assert {(r["isotype"], r["origin"]) for r in trna} >= {("Ala", "contig"), ("Tyr", "contig")}
+    prof = list(csv.DictReader(open(os.path.join(work, "small_rna", "siteA_rrna45s_profile.tsv")), delimiter="\t"))
+    assert prof and sum(int(r["conversions"]) for r in prof) > 0
+    assert "tRNA and rRNA" in report
+    motif_ids = {ln.split("\t")[3] for ln in open(os.path.join(work, "motif_enrichment", "siteA_motif_input.bed"))}
+    small_ids = {r["ClusterID"] for r in annot if r["gene_type"] in ("tRNA", "tRNA_mature", "rRNA_45S")}
+    assert motif_ids and not motif_ids & small_ids
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie"), reason="bioinformatics tools not on PATH")
+def test_discard_small_rna(tmp_path):
+    """discard_small_rna: sense alignments on tRNA / rRNA contigs and genes are dropped before PARalyzer."""
+    info = make_project(str(tmp_path), samples=("siteA",), small_rna=True)
+    cfg = yaml.safe_load(open(info["config"]))
+    yaml.safe_dump({**cfg, "discard_small_rna": True}, open(info["config"], "w"))
+    res = run(info["work"], info["config"], ["stats/siteA_clusters_conv_stats.tsv"])
+    assert res.returncode == 0, res.stderr[-5000:]
+    clusters = list(csv.DictReader(open(os.path.join(info["work"], "PARalyzer", "siteA.clusters"))))
+    assert not [c for c in clusters if c["Chromosome"].startswith("ext_") or c["Chromosome"] == "chr3"]
+    for chrom, centre, strand in info["sites"][1:]:  # site 0 lies in the planted tRNA-Leu gene
+        assert _clusters_at(info["work"], "siteA", chrom, centre - 40, centre + 40)
+    assert not _clusters_at(info["work"], "siteA", *info["sites"][0][:2], info["sites"][0][1])
+    stats = dict(ln.rstrip("\n").split("\t") for ln in open(os.path.join(info["work"], "qc", "alignment_filter", "siteA.tsv")))
+    assert int(stats["alignments_discarded_small_rna"]) > 100
+
+
+# ------------------------------------------------------------------ Phase 2.5
+def _clusters_at(work, sample, chrom, start, end):
+    clusters = csv.DictReader(open(os.path.join(work, "PARalyzer", f"{sample}.clusters")))
+    return [c for c in clusters if c["Chromosome"] == chrom and int(c["ClusterStart"]) <= end
+            and int(c["ClusterEnd"]) >= start]
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie"), reason="bioinformatics tools not on PATH")
+def test_conversion_mask_removes_snp_cluster(tmp_path):
+    """A homozygous T/C 'SNP' pair produces a PARalyzer cluster; with mask_conversions and the VCF
+    the conversions are reverted before PARalyzer and the cluster disappears, real sites stay."""
+    info = make_project(str(tmp_path), samples=("siteA",), snp_site=True)
+    snp = info["snp_site"]
+    cfg = yaml.safe_load(open(info["config"]))
+    targets = ["stats/siteA_clusters_conv_stats.tsv"]
+    res = run(info["work"], info["config"], targets)
+    assert res.returncode == 0, res.stderr[-5000:]
+    assert _clusters_at(info["work"], "siteA", snp["chrom"], snp["start"], snp["end"])
+
+    work2 = tmp_path / "masked"
+    work2.mkdir()
+    os.symlink(info["fastqs"]["siteA"], work2 / "siteA.fq.gz")
+    conf = tmp_path / "masked.yaml"
+    yaml.safe_dump({**cfg, "mask_conversions": True, "snp_vcf": os.path.join(tmp_path, "data", "snps.vcf")},
+                   open(conf, "w"))
+    res = run(str(work2), str(conf), targets)
+    assert res.returncode == 0, res.stderr[-5000:]
+    assert not _clusters_at(str(work2), "siteA", snp["chrom"], snp["start"], snp["end"])
+    stats = dict(line.rstrip("\n").split("\t") for line in open(work2 / "qc" / "alignment_filter" / "siteA.tsv"))
+    assert int(stats["reverted:snp:user_vcf"]) >= 60  # 120 reads, identical ones collapsed
+    for chrom, centre, strand in info["sites"]:
+        assert _clusters_at(str(work2), "siteA", chrom, centre - 40, centre + 40), (chrom, centre)

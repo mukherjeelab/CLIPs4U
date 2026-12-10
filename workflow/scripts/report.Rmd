@@ -528,6 +528,64 @@ for (sample in samples) {
 }
 ```
 
+### tRNA and rRNA { .tabset}
+
+```{r small_rna, results='asis', echo=FALSE, warning=FALSE, message=FALSE}
+# tRNA / rRNA-derived clusters are kept by default (discard_small_rna) and summarised here:
+# per isotype/anticodon and rRNA region; coverage and conversions along the 45S and mature tRNAs
+# (the latter need extended_reference). Written by rules/small_rna.smk.
+read_opt <- function(path) {
+  if (file.exists(path)) suppressMessages(read_tsv(path, show_col_types = FALSE)) else NULL
+}
+for (sample in samples) {
+  cat("#### ", sample, "\n\n")
+  filt_path <- paste0("qc/alignment_filter/", sample, ".tsv")
+  if (file.exists(filt_path)) {
+    filt <- read_tsv(filt_path, col_names = c("metric", "value"), show_col_types = FALSE)
+    cat("Alignment filter (conversion mask / discarded tRNA-rRNA alignments):\n\n")
+    print(knitr::kable(filt))
+    cat("\n\n")
+  }
+  trna <- read_opt(paste0("small_rna/", sample, "_trna_isotypes.tsv"))
+  rrna <- read_opt(paste0("small_rna/", sample, "_rrna_regions.tsv"))
+  if ((is.null(trna) || nrow(trna) == 0) && (is.null(rrna) || nrow(rrna) == 0)) {
+    cat("No tRNA or rRNA clusters.\n\n")
+    next
+  }
+  if (!is.null(trna) && nrow(trna) > 0) {
+    trna <- trna %>% mutate(label = ifelse(is.na(anticodon), isotype, paste0(isotype, "-", anticodon)))
+    p <- ggplot(trna, aes(x = reorder(label, -reads), y = reads, fill = origin)) +
+      geom_col() + theme_bw() + labs(x = "tRNA (isotype-anticodon)", y = "reads in clusters", fill = "") +
+      theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1, size = 7))
+    print(p)
+    cat("\n\n")
+  }
+  if (!is.null(rrna) && nrow(rrna) > 0) {
+    p <- ggplot(rrna, aes(x = reorder(region, -reads), y = reads, fill = origin)) +
+      geom_col() + theme_bw() + labs(x = "rRNA region", y = "reads in clusters", fill = "") +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+    print(p)
+    cat("\n\n")
+  }
+  prof45 <- read_opt(paste0("small_rna/", sample, "_rrna45s_profile.tsv"))
+  if (!is.null(prof45) && nrow(prof45) > 0) {
+    p <- prof45 %>% pivot_longer(c(coverage, conversions), names_to = "track", values_to = "count") %>%
+      ggplot(aes(x = position, y = count, colour = track)) + geom_line(linewidth = 0.3) + theme_bw() +
+      labs(x = "position in the 45S pre-rRNA", y = "reads", colour = "")
+    print(p)
+    cat("\n\n")
+  }
+  proft <- read_opt(paste0("small_rna/", sample, "_trna_profile.tsv"))
+  if (!is.null(proft) && sum(proft$coverage) > 0) {
+    p <- proft %>% pivot_longer(c(coverage, conversions), names_to = "track", values_to = "count") %>%
+      ggplot(aes(x = bin, y = count, colour = track)) + geom_line() + theme_bw() +
+      labs(x = "position along mature tRNAs (% of length, 5' -> 3' incl. CCA)", y = "reads", colour = "")
+    print(p)
+    cat("\n\n")
+  }
+}
+```
+
 ### metagene mRNA plots { .tabset}
 
 ```{r metagene_mrna, results='asis', echo=FALSE, warning=FALSE, message=FALSE}

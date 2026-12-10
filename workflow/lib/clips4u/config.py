@@ -24,7 +24,8 @@ MOTIF_METHODS = ("meme", "dreme", "streme")
 ORGANISMS = ("hs", "mm")
 DEFAULT_GENOME_VERSION = {"hs": "50", "mm": "M39"}
 FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
-BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates", "extended_reference")
+BOOL_KEYS = ("nextseq", "rem_rep", "use_pcr_duplicates", "extended_reference", "mask_conversions",
+             "discard_small_rna", "motif_exclude_small_rna")
 STRING_KEYS = (
     "cutadapt_params1", "cutadapt_params2", "star_rem_reps_params",
     "bowtie_index_params", "bowtie_map_params", "star_index_params",
@@ -33,6 +34,7 @@ STRING_KEYS = (
     "annot_rank", "rep_idx", "bowtie_index_dir", "star_index_dir",
     "resources_dir", "samplesheet", "trna_source", "rmsk_source", "chrom_alias_source",
     "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
+    "snp_source", "snp_vcf", "mask_bed", "modification_source",
 )
 
 
@@ -116,6 +118,11 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
 
     for key in BOOL_KEYS:
         out[key] = to_bool(out.get(key))
+    if cfg.get("motif_exclude_small_rna") in EMPTY:
+        out["motif_exclude_small_rna"] = True  # default on
+    # filter library without the RNAs of the extended reference's contigs: default follows extended_reference
+    excl = cfg.get("rep_library_exclude_contig_rnas")
+    out["rep_library_exclude_contig_rnas"] = out["extended_reference"] if excl in EMPTY else to_bool(excl)
 
     # threads
     try:
@@ -201,6 +208,14 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
             raise ConfigError("extended_reference is on but extra_contigs is 'none' and no extra_contigs_fasta given")
         if out["extra_contigs_fasta"] and not os.path.exists(out["extra_contigs_fasta"]):
             raise ConfigError(f"extra_contigs_fasta {out['extra_contigs_fasta']} does not exist")
+
+    # masking of false-positive conversion sites
+    for key in ("snp_vcf", "mask_bed"):
+        items = [x.strip() for x in out[key].replace(";", ",").split(",") if x.strip()]
+        missing = [x for x in items if "://" not in x and not os.path.exists(x)]
+        if missing and out["mask_conversions"]:
+            raise ConfigError(f"{key}: file(s) not found: {', '.join(missing)}")
+        out[key] = items
 
     # paths with repository defaults
     annotation_dir = os.path.join(repo_dir, "annotation", organism)

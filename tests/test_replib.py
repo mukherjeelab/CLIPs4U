@@ -136,3 +136,33 @@ def test_resolve_rep_sources_overrides(defaults, repo_dir):
     src = resolve_rep_library_sources(_cfg(defaults, repo_dir, dfam_source="/x/lib.fa", rrna45s_source="none",
                                            rep_library_gene_types="none"))
     assert src == {"dfam": {"source": "/x/lib.fa"}, "rrna45s": None, "gene_types": ""}
+
+
+def test_contig_rna_families_excluded(tmp_path):
+    from clips4u.replib import CONTIG_RNA_FAMILY
+
+    for name in ("DF1_tRNA-Ala-GCY", "DF2_LSU-rRNA_Hsa", "DF3_5S", "DF4_7SLRNA", "DF5_7SK", "DF6_HY1", "DF7_U6",
+                 "SSU-rRNA_Cel"):
+        assert CONTIG_RNA_FAMILY.match(name), name
+    for name in ("DF8_AluY", "DF9_U13", "DF10_U14", "DF11_BC200", "DF12_L1HS", "DF13_tRNA_like"):
+        assert not CONTIG_RNA_FAMILY.match(name), name
+    dfam = tmp_path / "dfam.fa"
+    dfam.write_text(">DF1_AluY\nGGCCGGGCGC\n>DF2_tRNA-Ala-GCY\nGGGGATGTAG\n>DF3_U13\nACGTACGTAC\n")
+    out = tmp_path / "lib.fa"
+    assert brl.main(["--dfam", str(dfam), "--exclude-contig-rnas", "--output", str(out),
+                     "--summary", str(tmp_path / "s.tsv"), "--star-params", str(tmp_path / "p.txt")]) == 0
+    assert [n for n, _ in read_fasta(str(out))] == ["DF1_AluY", "DF3_U13"]
+
+
+def test_rep_sources_follow_extended_reference(defaults, repo_dir, tmp_path):
+    from clips4u.genome import resource_paths
+
+    cfg = _cfg(defaults, repo_dir, extended_reference=True, resources_dir=str(tmp_path))
+    src = resolve_rep_library_sources(cfg)
+    assert src["exclude_contig_rnas"] and src["rrna45s"] is None and src["gene_types"] == ""
+    assert src["dfam"] == {"taxon": 9606}
+    ref = resource_paths(cfg, repo_dir)
+    assert ref["rep_idx"].endswith("GRCh38_gencode_50/rep_index_no_contig_rnas")
+    cfg = _cfg(defaults, repo_dir, extended_reference=True, rep_library_exclude_contig_rnas=False)
+    assert not resolve_rep_library_sources(cfg)["exclude_contig_rnas"]
+    assert not resolve_rep_library_sources(_cfg(defaults, repo_dir))["exclude_contig_rnas"]

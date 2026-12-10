@@ -25,11 +25,16 @@ CHUNK = 1 << 20
 
 
 def parse_md5sums(text: str, filename: str) -> str:
-    """Return the checksum of ``filename`` from an ``MD5SUMS`` style listing."""
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[-1].lstrip("*") == filename:
+    """Return the checksum of ``filename`` from an ``MD5SUMS`` style listing.
+
+    A listing with a single entry is used whatever file name it gives (e.g. dbSNP's
+    ``00-common_all.vcf.gz.md5`` names the file ``common_all_20180418.vcf.gz``)."""
+    entries = [line.split() for line in text.splitlines() if len(line.split()) >= 2]
+    for parts in entries:
+        if parts[-1].lstrip("*") == filename:
             return parts[0].lower()
+    if len(entries) == 1 and len(entries[0][0]) == 32:
+        return entries[0][0].lower()
     raise KeyError(f"{filename} not listed in checksum file")
 
 

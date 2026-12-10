@@ -18,6 +18,7 @@ from collections import Counter
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 
 from clips4u.replib import (  # noqa: E402
+    CONTIG_RNA_FAMILY,
     GTF_FILTER_TYPES,
     gtf_transcripts,
     read_fasta,
@@ -50,12 +51,19 @@ def main(argv=None) -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--summary", required=True)
     parser.add_argument("--star-params", required=True)
+    parser.add_argument("--exclude-contig-rnas", action="store_true",
+                        help="leave out Dfam families of tRNAs / rRNA / 5S / 7SL / 7SK / Y RNAs / U1-U7")
     args = parser.parse_args(argv)
 
     components = []  # (label, records)
     gtf_counts: Counter = Counter()
     if args.dfam:
-        components.append(("Dfam consensus", list(read_fasta(args.dfam))))
+        dfam = list(read_fasta(args.dfam))
+        if args.exclude_contig_rnas:
+            left_out = [n for n, _ in dfam if CONTIG_RNA_FAMILY.match(n)]
+            dfam = [(n, q) for n, q in dfam if not CONTIG_RNA_FAMILY.match(n)]
+            print(f"{len(left_out)} Dfam small-RNA families left out (extended reference contigs)", file=sys.stderr)
+        components.append(("Dfam consensus", dfam))
     if args.rrna45s:
         components.append(("45S pre-rRNA", list(read_fasta(args.rrna45s))))
     if args.gtf and args.genome:

@@ -123,6 +123,12 @@ def resolve_rep_library_sources(cfg: Mapping[str, Any]) -> dict:
         out["rrna45s"] = rrna or efetch_fasta_url(RRNA_45S[cfg["organism"]])
     types = str(cfg.get("rep_library_gene_types") if cfg.get("rep_library_gene_types") is not None else "rRNA,rRNA_pseudogene")
     out["gene_types"] = "" if types.strip().lower() == "none" else types.replace(" ", "")
+    # with the extended reference the 45S, rRNA genes and Dfam small-RNA families stay out of the
+    # filter, so their reads reach the contigs (rep_library_exclude_contig_rnas)
+    out["exclude_contig_rnas"] = bool(cfg.get("rep_library_exclude_contig_rnas"))
+    if out["exclude_contig_rnas"]:
+        out["rrna45s"] = None
+        out["gene_types"] = ""
     return out
 
 
@@ -135,6 +141,34 @@ def resolve_extended_sources(cfg: Mapping[str, Any]) -> dict:
     if "rrna45s" not in cfg.get("extra_contigs", []) or rrna.lower() == "none":
         return {"rrna45s": None}
     return {"rrna45s": rrna or default_45s_genbank(cfg["organism"])}
+
+
+def resolve_mask_sources(cfg: Mapping[str, Any]) -> dict:
+    """Sources of the conversion mask (``mask_conversions``).
+
+    ``snp_source``: ``""`` = dbSNP common variants for GRCh38 (NCBI b151; none for other assemblies),
+    ``"none"``, or a VCF path/URL. ``modification_source``: ``""`` = MODOMICS (only with the extended
+    reference's tRNA / 45S contigs), ``"none"``. ``snp_vcf`` / ``mask_bed``: lists of user files.
+    """
+    from clips4u.convmask import DBSNP_COMMON
+
+    if not cfg.get("mask_conversions"):
+        return {"enabled": False, "snp": None, "snp_default": False, "modomics": False, "vcf": [], "bed": []}
+    snp = str(cfg.get("snp_source") or "").strip()
+    default = False
+    if snp.lower() == "none":
+        snp = None
+    elif not snp:
+        snp = None
+        if not cfg.get("genome_fasta"):
+            assembly = gencode_release_info(cfg["organism"], cfg["genome_version"])["assembly"]
+            snp = DBSNP_COMMON.get(assembly)
+            default = snp is not None
+    mod = str(cfg.get("modification_source") or "").strip().lower()
+    modomics = (mod != "none" and bool(cfg.get("extended_reference"))
+                and bool({"trna", "rrna45s"} & set(cfg.get("extra_contigs", []))))
+    return {"enabled": True, "snp": snp, "snp_default": default, "modomics": modomics,
+            "vcf": list(cfg.get("snp_vcf") or []), "bed": list(cfg.get("mask_bed") or [])}
 
 
 def merge_cli_params(base: str, override: str) -> str:
@@ -176,6 +210,11 @@ def genome_id(cfg: Mapping[str, Any]) -> str:
     return f"{info['assembly']}_gencode_{info['release']}"
 
 
+def _rep_suffix(cfg) -> str:
+    """Filter library without the contig RNAs is built separately (rep_library_exclude_contig_rnas)."""
+    return "_no_contig_rnas" if cfg.get("rep_library_exclude_contig_rnas") else ""
+
+
 def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     """All reference/derived file paths used by the workflow."""
     gdir = os.path.join(cfg["resources_dir"], genome_id(cfg))
@@ -194,7 +233,7 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         "trna_annot": os.path.join(gdir, "trna_annotation.rds"),
         "repeats_annot": os.path.join(gdir, "repeats_annotation.rds"),
         # repeat / abundant-RNA filter library and its STAR index (rules/rep_library.smk)
-        "rep_library_dir": os.path.join(gdir, "rep_library"),
+        "rep_library_dir": os.path.join(gdir, "rep_library" + _rep_suffix(cfg)),
     }
     # mapping reference: the genome, or genome + mature small-RNA contigs (rules/extended_reference.smk)
     if cfg.get("extended_reference"):
@@ -223,6 +262,18 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         paths.update({"extended": False, "ref_dir": gdir, "ref_fasta": paths["genome"], "ref_fai": paths["fai"],
                       "ref_2bit": paths["genome_2bit"], "ref_gtf": paths["gtf"],
                       "ref_main_annot": paths["main_annot"]})
+    conv = "TC" if cfg.get("CONVERSION", "T>C") == "T>C" else "GA"
+    paths.update({
+        "mask_dir": os.path.join(gdir, "conversion_mask"),
+        "dbsnp_vcf": os.path.join(gdir, "conversion_mask", "dbsnp_common.vcf.gz"),
+        "dbsnp_sites": os.path.join(gdir, "conversion_mask", f"dbsnp_common_{conv}.bed.gz"),
+        "modomics_dir": os.path.join(gdir, "extended_sources", "modomics"),
+    })
+    if paths["extended"]:
+        paths["modification_sites"] = os.path.join(paths["ext_contigs_dir"], "modification_sites.bed")
+        paths["small_rna_regions"] = os.path.join(paths["ext_contigs_dir"], "small_rna_regions.bed")
+    else:
+        paths["small_rna_regions"] = os.path.join(gdir, "small_rna_regions.bed")
     if cfg["bowtie_index_dir"]:
         paths["bowtie_index"] = cfg["bowtie_index_dir"]
         paths["bowtie_index_user"] = True
@@ -239,6 +290,6 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         paths["rep_idx"] = cfg["rep_idx"]
         paths["rep_idx_user"] = True
     else:
-        paths["rep_idx"] = os.path.join(gdir, "rep_index")
+        paths["rep_idx"] = os.path.join(gdir, "rep_index" + _rep_suffix(cfg))
         paths["rep_idx_user"] = False
     return paths

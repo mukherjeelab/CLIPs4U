@@ -50,11 +50,11 @@ Tasks (workplan agreed 2026-12-10):
   `extra_contigs`, `genomic_copy_masking`.
 * 2.4 ☑ GTF extension for the contigs (`tRNA_mature`, `Mt_tRNA_mature`, `rRNA_45S` with
   5'ETS/18S/ITS1/5.8S/ITS2/28S/3'ETS), ranks, isotype/anticodon labels.
-* 2.5 ☐ Mask of false-conversion sites (MODOMICS for tRNA, RMBase v3 for rRNA, dbSNP common T/C SNVs
+* 2.5 ☑ Mask of false-conversion sites (MODOMICS for tRNA, RMBase v3 for rRNA, dbSNP common T/C SNVs
   MAF ≥ 1 %, user VCF, optional control library). Because PARalyzer reads conversions from MD, masking is
   done (a) by reverting masked conversions in the SAM before PARalyzer and/or (b) in `add_conv_stats.py`.
-* 2.6 ☐ `discard_small_rna` (default false); tRNA/rRNA report section; motifs on non-tRNA/rRNA clusters.
-* 2.7 ☐ Repeat filter vs. contigs: contigs keep reads by default; warn when `rem_rep` would remove them.
+* 2.6 ☑ `discard_small_rna` (default false); tRNA/rRNA report section; motifs on non-tRNA/rRNA clusters.
+* 2.7 ☑ Repeat filter vs. contigs: contigs keep reads by default; warn when `rem_rep` would remove them.
 * 2.8 ☐ Validation: ZFP36 regression and a La/SSB (SRR5312298) run with every masking mode.
 
 Defaults chosen: `extended_reference` off until Phase 4; dbSNP MAF ≥ 1 %; MODOMICS positions transferred

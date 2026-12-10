@@ -10,6 +10,14 @@ from clips4u.genome import resolve_rep_library_sources
 REP_SRC = resolve_rep_library_sources(P)
 REP_DIR = REF["rep_library_dir"]
 
+if P["rem_rep"] and REF["extended"] and (REF["rep_idx_user"] or not REP_SRC["exclude_contig_rnas"]):
+    print(
+        "WARNING: rem_rep is on with the extended reference, but the repeat filter "
+        + ("is user-supplied (rep_idx)" if REF["rep_idx_user"] else "includes small RNAs (rep_library_exclude_contig_rnas: False)")
+        + ": reads of tRNAs / rRNA / 5S / 7SL / 7SK / Y RNAs / snRNAs may be removed before they reach the ext_* contigs.",
+        file=sys.stderr,
+    )
+
 
 def rep_component(name):
     return [] if REP_SRC[name] is None else os.path.join(REP_DIR, f"{name}.fa")
@@ -63,6 +71,7 @@ if not REF["rep_idx_user"]:
             dfam=lambda wc, input: f"--dfam {input.dfam}" if input.dfam else "",
             rrna45s=lambda wc, input: f"--rrna45s {input.rrna45s}" if input.rrna45s else "",
             gene_types=REP_SRC["gene_types"],
+            exclude="--exclude-contig-rnas" if REP_SRC["exclude_contig_rnas"] else "",
         log:
             os.path.join(GENOME_LOGS, "build_rep_library.log"),
         shell:
@@ -71,7 +80,7 @@ if not REF["rep_idx_user"]:
             if [ -n "{params.gene_types}" ]; then
                 gtf_args="--gtf {input.gtf} --genome {input.genome} --gene-types {params.gene_types}"
             fi
-            python {input.script} {params.dfam} {params.rrna45s} $gtf_args \
+            python {input.script} {params.dfam} {params.rrna45s} $gtf_args {params.exclude} \
                 --output {output.fasta} --summary {output.summary} --star-params {output.star_params} > {log} 2>&1
             """
 

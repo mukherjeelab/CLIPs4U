@@ -28,12 +28,20 @@ rep_idx: "" #(OPTIONAL) STAR index of the repeat / abundant-RNA filter library; 
 dfam_source: "" #(OPTIONAL) repeat consensus sequences for the filter library; "" = Dfam curated families of the organism (API), "none", or a FASTA path/URL
 rrna45s_source: "" #(OPTIONAL) 45S pre-rRNA for the filter library; "" = RefSeq NR_046235.3 (human) / NR_046233.2 (mouse), "none", or a FASTA path/URL
 rep_library_gene_types: "rRNA,rRNA_pseudogene" #(OPTIONAL) GTF gene types added to the filter library ("none" to skip)
+rep_library_exclude_contig_rnas: "" #(OPTIONAL) leave the 45S, rRNA genes and Dfam tRNA/rRNA/5S/7SL/7SK/Y/U1-U7 families out of the filter library so their reads reach the extended reference contigs; "" = same as extended_reference
 #extended reference: genome + contigs of mature small RNAs (tRNAs with CCA, mt-tRNAs, 45S, 5S/snRNA/7SL/Y/7SK/vault/RPPH1/RMRP)
 extended_reference: False #(OPTIONAL) True: map to genome + extra contigs (names ext_*); indexes are built per contig set and masking mode
 extra_contigs: "all" #(OPTIONAL) comma separated subset of trna,mt_trna,rrna45s,ncrna, or "all"
 genomic_copy_masking: "none" #(OPTIONAL) genomic copies of the contig RNAs: "none" (unchanged), "partial" (mature body -> N; tRNA leader/trailer/intron kept), "full" (tRNA body + intron + flank -> N)
 genomic_copy_flank: 50 #(OPTIONAL) flank (nt) masked on each side of tRNA genes in "full" mode
 extra_contigs_fasta: "" #(OPTIONAL) FASTA of additional sequences added as contigs (e.g. RNAs missing from the GTF such as RNY5)
+#masking of false-positive conversion sites (SNPs, RNA modifications, user positions); masked conversions are reverted in the alignments before PARalyzer
+mask_conversions: False #(OPTIONAL) True: enable the conversion mask
+snp_source: "" #(OPTIONAL) "" = dbSNP common variants (human GRCh38, NCBI b151), "none", or a VCF path/URL
+snp_vcf: "" #(OPTIONAL) comma separated VCF(s) of the studied samples (e.g. cell-line genotypes)
+mask_bed: "" #(OPTIONAL) comma separated BED file(s) of positions to mask (strand in column 6, else both strands), e.g. T>C sites of a no-4SU control
+modification_source: "" #(OPTIONAL) "" = MODOMICS modified nucleotides of the tRNA / 45S contigs (needs extended_reference), "none"
+discard_small_rna: False #(OPTIONAL) True: drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer; default: keep and report them separately
 star_rem_reps_params: "" #(OPTIONAL)
 #genome alignment
 aligner: ""  #(OPTIONAL) "bowtie" (default) or "star"
@@ -63,3 +71,4 @@ conversion_specificity_cutoff: "" #(OPTIONAL) clusters with conversion specifici
 #motif enrichment params
 motif_enrichment_method: "meme" #(OPTIONAL), possible choices "meme", "dreme", "streme"
 motif_enrichment_params: "-dna -mod anr -evt 0.05 -minw 3" #(OPTIONAL); be aware that some prameters are specific for enrichment method chosen
+motif_exclude_small_rna: True #(OPTIONAL) motif enrichment on clusters outside tRNAs / rRNAs (False: all filtered clusters)

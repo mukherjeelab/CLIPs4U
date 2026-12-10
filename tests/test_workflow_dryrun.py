@@ -71,7 +71,7 @@ def project(tmp_path):
 
 PER_SAMPLE = ["fastqc", "trim_adapters_r1", "collapse_reads", "prepare_paralyzer_ini", "run_paralyzer",
               "sort_paralyzer_reads", "calc_conv_stats", "annotate_groups_and_clusters", "create_bigwigs",
-              "motif_enrichment"]
+              "motif_enrichment", "motif_input", "small_rna_summary"]
 
 
 def test_default_dag(project):
@@ -208,6 +208,61 @@ def test_extended_reference_dag(project, tmp_path):
     assert f"--genome {gdir}/ext_all_partial/genome.fa" in out  # add_conv_stats
     assert f"{gdir}/ext_all_partial/genome.2bit" in out  # PARalyzer input
     assert f"{gdir}/extra_contigs_all/main_annotation.rds" in out  # annotation + report
+
+
+def test_conversion_mask_dag(project, tmp_path):
+    work, make_config = project
+    vcf = tmp_path / "cells.vcf"
+    vcf.write_text("#CHROM\tPOS\tID\tREF\tALT\n")
+    res = snakemake(work, configfile=make_config(genome_fasta="", gtf="", mask_conversions=True,
+                                                 extended_reference=True, snp_vcf=str(vcf)))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    for rule in ("fetch_dbsnp_common", "build_snp_sites", "build_modification_sites"):
+        assert counts.get(rule) == 1, (rule, counts)
+    assert counts.get("fetch_modomics") == 4 and counts.get("filter_alignments") == 2
+    out = res.stdout
+    assert "human_9606_b151_GRCh38p7/VCF/00-common_all.vcf.gz" in out
+    assert "dbsnp_common_TC.bed.gz" in out and f"--vcf {vcf}" in out
+    assert "ali/s1.filtered.sam" in out  # PARalyzer reads the filtered alignments
+    assert "build_small_rna_regions" not in counts and "--discard-regions" not in out
+    # without the extended reference there are no contigs -> no MODOMICS; snp_source none -> no dbSNP
+    res = snakemake(work, configfile=make_config(mask_conversions=True, snp_source="none", snp_vcf=str(vcf)))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("filter_alignments") == 2
+    assert not {"fetch_dbsnp_common", "build_snp_sites", "fetch_modomics"} & set(counts)
+    # off by default
+    counts = job_counts(snakemake(work, configfile=make_config()).stdout)
+    assert "filter_alignments" not in counts
+
+
+def test_rem_rep_with_extended_reference(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(genome_fasta="", gtf="", rem_rep=True, extended_reference=True))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert "fetch_rrna45s" not in counts and counts.get("build_rep_library") == 1
+    assert "--exclude-contig-rnas" in res.stdout and 'if [ -n "" ]' in res.stdout  # no GTF rRNA genes
+    assert "rep_index_no_contig_rnas" in res.stdout
+    assert "may be removed before they reach" not in res.stderr
+    res = snakemake(work, configfile=make_config(genome_fasta="", gtf="", rem_rep=True, extended_reference=True,
+                                                 rep_library_exclude_contig_rnas=False))
+    assert "may be removed before they reach the ext_* contigs" in res.stderr
+
+
+def test_small_rna_options_dag(project):
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(discard_small_rna=True))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    assert counts.get("build_small_rna_regions") == 1 and counts.get("filter_alignments") == 2
+    assert "--discard-regions" in res.stdout and "--mask" not in res.stdout
+    # tRNA / rRNA summary for the report and motif input without small RNAs (default)
+    assert counts.get("small_rna_summary") == 2 and counts.get("motif_input") == 2
+    assert "--exclude-small-rna" in res.stdout
+    res = snakemake(work, configfile=make_config(motif_exclude_small_rna=False))
+    assert "--exclude-small-rna" not in res.stdout
 
 
 def test_user_supplied_annotation_sources(project, tmp_path):

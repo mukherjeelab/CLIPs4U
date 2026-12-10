@@ -76,6 +76,7 @@ Section from default config is shown below.
     'dfam_source' : "", #(OPTIONAL) "" = Dfam curated families of the organism, "none", or a FASTA path/URL
     'rrna45s_source' : "", #(OPTIONAL) "" = RefSeq 45S pre-rRNA of the organism, "none", or a FASTA path/URL
     'rep_library_gene_types' : "rRNA,rRNA_pseudogene", #(OPTIONAL) GTF gene types added to the library
+    'rep_library_exclude_contig_rnas' : "", #(OPTIONAL) "" = same as extended_reference: keep tRNA/rRNA/5S/7SL/7SK/Y/U1-U7 out of the filter so their reads reach the contigs
     'star_rem_reps_params' : "--runMode alignReads --genomeLoad NoSharedMemory --alignEndsType EndToEnd --outSAMunmapped Within --outFilterMultimapNmax 30 --outFilterMultimapScoreRange 1 --outSAMtype BAM Unsorted --outFilterType BySJout --outBAMcompression 10 --outReadsUnmapped Fastx --outFilterScoreMin 10 --outSAMattrRGline ID:foo --outSAMattributes All --outSAMmode Full", #(OPTIONAL)
 ```
 
@@ -89,6 +90,19 @@ Section from default config is shown below.
     'genomic_copy_flank' : 50, #(OPTIONAL) nt masked around tRNA genes in full mode
     'extra_contigs_fasta' : "", #(OPTIONAL) additional sequences
 ```
+
+**Masking false-positive conversions.** A T>C mismatch is not always a crosslink: the cells may carry a T/C SNP, or a modified U in a tRNA/rRNA can make the reverse transcriptase misread it. With `mask_conversions: True` such positions are collected in a mask and the conversions at them are reverted in the alignments before PARalyzer (PARalyzer reads conversions from the MD tag, so masking the genome sequence would have no effect). Sources: `snp_source` (default: dbSNP common variants for human GRCh38, NCBI b151; `none`; or a VCF), `snp_vcf` (VCF of the studied cells), `mask_bed` (any positions, e.g. T>C sites of a no-4SU control library) and `modification_source` (default: modified nucleotides from MODOMICS mapped onto the tRNA / 45S contigs and the genomic tRNA genes; needs `extended_reference`). For T>C only variants REF T/ALT C (+ strand) and REF A/ALT G (- strand), and only modified uridines, are used. A per-sample summary is written to `qc/conversion_mask/<sample>.tsv`.
+
+```
+    #conversion mask
+    'mask_conversions' : False, #(OPTIONAL)
+    'snp_source' : "", #(OPTIONAL) "" = dbSNP common (human), "none", or VCF path/URL
+    'snp_vcf' : "", #(OPTIONAL) VCF(s) of the studied samples
+    'mask_bed' : "", #(OPTIONAL) BED file(s) of positions to mask
+    'modification_source' : "", #(OPTIONAL) "" = MODOMICS (with extended_reference), "none"
+```
+
+**tRNA / rRNA reads** are kept by default and summarised in their own report section (reads, clusters and conversions per tRNA isotype/anticodon and rRNA region; coverage along the 45S and mature tRNAs). Set `discard_small_rna: True` to drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer. Motif enrichment uses clusters outside tRNAs / rRNAs unless `motif_exclude_small_rna: False`.
 
 Genome alignment section of the configuration file contains a parameters list passed to  aligner. Default aligner is [bowtie](https://bowtie-bio.sourceforge.net/index.shtml). User can switch aligner to [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) by filling `aligner` field with one of `"STAR"`, `"star"`, `"S"` or `"s"`. Remaining fields contain paths to bowtie or STAR indexes (generated automatically for selected aligner if left empty) and aligner parameters (filled with default settings when empty). 
 

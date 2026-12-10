@@ -78,11 +78,13 @@ def write_annotation_sources(data: str, sites, extra_trnas=()) -> dict:
 def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: int = 150,
                  background: int = 400, samples=("siteA", "siteB"), annotation_sources: bool = True,
                  repeat_library: bool = False, repeat_reads: int = 300, small_rna: bool = False,
-                 small_rna_reads: int = 200) -> dict:
+                 small_rna_reads: int = 200, snp_site: bool = False) -> dict:
     """``small_rna``: add chr3 with a 12-copy tRNA family (tRNA-Ala-AGC-1-1..12, more copies than
     bowtie ``-m 10`` accepts) and an intron-containing tRNA (tRNA-Tyr-GTA-1-1), plus a 45S
     sequence that is not in the genome; reads come from the *mature* RNAs (CCA added,
-    intron spliced) and carry T>C conversions."""
+    intron spliced) and carry T>C conversions.
+    ``snp_site``: a homozygous 'SNP' pair on chr2 (two reference T read as C in every read, no
+    crosslink); both positions are written to data/snps.vcf."""
     rng = random.Random(seed)
     os.makedirs(outdir, exist_ok=True)
     data = os.path.join(outdir, "data")
@@ -119,6 +121,18 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
         small = {"trnas": trnas, "mature": {"ext_tRNA-Ala-AGC-1": ala + "CCA",
                                              "ext_tRNA-Tyr-GTA-1": tyr_ex1 + tyr_ex2 + "CCA",
                                              "ext_rRNA45S": r45s}}
+    snp = None
+    if snp_site:
+        # two T 15 nt apart (bowtie -v 1: every read covers exactly one of them)
+        c2 = list(chroms["chr2"])
+        c2[13500] = c2[13515] = "T"
+        chroms["chr2"] = "".join(c2)
+        snp = {"chrom": "chr2", "positions": [13500, 13515], "start": 13470, "end": 13545}
+        with open(os.path.join(data, "snps.vcf"), "w") as handle:
+            handle.write("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+            for p in snp["positions"]:
+                handle.write(f"chr2\t{p + 1}\t.\tT\tC\t.\t.\t.\n")
+
     genome = write_fasta(os.path.join(data, "genome.fa"), chroms)
 
     # binding sites: (chrom, centre, strand)
@@ -188,6 +202,18 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
             inserts.add(insert)
             records.append(insert)
         repeat_inserts[sample] = inserts
+        for k in range(120 if snp else 0):
+            length = rng.randint(20, 26)
+            p1, p2 = snp["positions"]
+            if k % 2:  # covers p1 only
+                start = rng.randint(p1 - length + 1, p2 - length)
+                pos = p1
+            else:      # covers p2 only
+                start = rng.randint(p1 + 1, p2)
+                pos = p2
+            insert = list(chroms["chr2"][start:start + length])
+            insert[pos - start] = "C"
+            records.append("".join(insert))
         for k in range(small_rna_reads if small else 0):
             # mature small RNAs: half of the tRNA reads end at the CCA, one T>C per read
             contig = ("ext_tRNA-Ala-AGC-1", "ext_tRNA-Tyr-GTA-1", "ext_rRNA45S")[k % 3]
@@ -234,7 +260,8 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
     with open(config_path, "w") as handle:
         yaml.safe_dump(config, handle)
     return {"work": work, "config": config_path, "genome": genome, "gtf": gtf, "sites": sites,
-            "fastqs": fastqs, "chroms": chroms, "repeat_inserts": repeat_inserts, "small_rna": small}
+            "fastqs": fastqs, "chroms": chroms, "repeat_inserts": repeat_inserts, "small_rna": small,
+            "snp_site": snp}
 
 
 if __name__ == "__main__":

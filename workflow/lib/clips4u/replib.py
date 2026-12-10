@@ -22,6 +22,9 @@ import re
 DFAM_TAXA = {"hs": 9606, "mm": 10090}
 RRNA_45S = {"hs": "NR_046235.3", "mm": "NR_046233.2"}
 GTF_FILTER_TYPES = ("rRNA", "rRNA_pseudogene")
+#: Dfam families of the RNAs represented by the extended reference's contigs (tRNAs, rRNA, 5S, 7SL,
+#: 7SK, Y RNAs, U1-U7 snRNAs); left out of the filter library when ``rep_library_exclude_contig_rnas``
+CONTIG_RNA_FAMILY = re.compile(r"^(DF\d+_)?(5S|7SK|7SLRNA|HY\d|LSU-rRNA_\w+|SSU-rRNA_\w+|tRNA-.*|U[1-7])$")
 DFAM_API = "https://dfam.org/api/families"
 NCBI_EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 

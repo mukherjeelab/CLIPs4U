@@ -1,6 +1,6 @@
 rule prepare_paralyzer_ini:
     input:
-        sam="ali/{sample}.aligned.mapped.sorted.sam",
+        sam=paralyzer_sam,
         genome_2bit=REF["ref_2bit"],
     output:
         ini="PARalyzer/{sample}.ini",
@@ -14,7 +14,7 @@ rule prepare_paralyzer_ini:
 rule run_paralyzer:
     input:
         ini="PARalyzer/{sample}.ini",
-        sam="ali/{sample}.aligned.mapped.sorted.sam",
+        sam=paralyzer_sam,
         genome_2bit=REF["ref_2bit"],
     output:
         distr="PARalyzer/{sample}.distribution",

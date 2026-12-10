@@ -320,6 +320,72 @@ Tests: `test_extref.py::test_45s_regions`, `::test_contig_gtf_records`, `::test_
 report: Ala/Tyr contig clusters → `tRNA_mature` + isodecoder name, 45S → `rRNA_45S`; clusters left on
 genomic copies in mode `none` keep their genomic `tRNA` label).
 
+### 2.5 Masking of false-positive conversion sites
+`mask_conversions: True` (default off until Phase 4) collects positions where a T>C mismatch is probably
+not a crosslink and **reverts those conversions in the alignments before PARalyzer** – PARalyzer reads
+conversions from the MD tag (2.2), so masking the 2bit would do nothing. Read base → reference base,
+MD and NM (and STAR `nM`) recomputed; checked against `samtools calmd` on random reads with mismatches,
+indels and soft clips. Code: `workflow/lib/clips4u/convmask.py`, `rules/alignment_filter.smk`,
+`scripts/build_snp_sites.py`, `scripts/build_modification_sites.py`, `scripts/filter_alignments.py`.
+
+| source | config | what is masked |
+|---|---|---|
+| dbSNP common variants (NCBI b151, GRCh38) | `snp_source` ("" = dbSNP for human GENCODE, `none`, VCF path/URL) | REF T/ALT C → + strand, REF A/ALT G → - strand (T>C); G>A analogous |
+| VCF of the studied cells | `snp_vcf` | same rule |
+| any positions (e.g. no-4SU control T>C sites) | `mask_bed` | BED; no strand = both strands |
+| RNA modifications | `modification_source` ("" = MODOMICS, needs `extended_reference`) | modified U (T>C) / G (G>A) on tRNA contigs, the genomic genes they represent, and the 45S |
+
+* MODOMICS (API, `sequences` + `modifications`): each tRNA contig is aligned (Biopython global alignment)
+  to the best MODOMICS record of its isotype (human + mouse records); ≥95 % identity and the same
+  anticodon = `observed`, otherwise `inferred` (≥75 %). rRNA records (18S, 5.8S, 28S) are aligned
+  locally to the 45S. Positions are projected from the mature tRNA onto every genomic gene of the contig
+  (introns, CCA and His G-1 handled). Labels: `mod:<name>:<observed|inferred>`.
+* Chromosome names of VCFs are translated with UCSC chromAlias (dbSNP uses 1..22, X, Y, MT).
+* Per sample: `qc/alignment_filter/<sample>.tsv` (alignments changed, conversions reverted per source).
+* `download_reference.py`: an MD5 listing with a single entry is used whatever file name it names
+  (dbSNP's `.md5` refers to `common_all_20180418.vcf.gz`).
+
+GENCODE v50 human: dbSNP common → **9,916,880** conversion-like positions (both strands; 62 MB bgzip,
+download + parsing 5.5 min). MODOMICS → tRNA contigs with sites: **210 of 260**; modified U: 326
+observed + 477 inferred on contigs, 1,371 on genomic tRNA genes; 45S: 218 sites (146 U: mostly Ψ, Um).
+ZFP36 (HEK293) with the dbSNP mask: 1 of 4,542 alignments in clusters changed (1 conversion) – common
+SNPs hardly matter there; a cell-line VCF (`snp_vcf`) and modification masking are the relevant parts.
+Loading the full dbSNP mask takes ~40 s and ~0.6 GB per sample.
+
+Tests: `tests/test_convmask.py` (VCF rules, mask lookup, MD recomputation vs. samtools calmd, MODOMICS
+decoding / alignment / genomic projection, CLIs), `test_workflow_dryrun.py::test_conversion_mask_dag`,
+`test_integration.py::test_conversion_mask_removes_snp_cluster` (a homozygous T/C "SNP" pair produces a
+PARalyzer cluster; with `snp_vcf` it disappears, real binding sites stay).
+
+### 2.6 tRNA / rRNA: optional discarding, report section, motif input
+* `discard_small_rna: False` (default: keep). When True, `filter_alignments` drops alignments that overlap
+  a tRNA / rRNA region on the same strand (`small_rna_regions.bed`: GtRNAdb high-confidence tRNA genes,
+  GTF Mt_tRNA / rRNA / Mt_rRNA / rRNA_pseudogene genes, RepeatMasker rRNA copies and – with the extended
+  reference – the tRNA, mt-tRNA and 45S contigs). Antisense reads are kept. Masking and discarding run
+  in the same step (`ali/<sample>.filtered.sam`, temp).
+* Report section "tRNA and rRNA" (`rules/small_rna.smk`, `scripts/small_rna_summary.py`): reads / clusters /
+  conversions per tRNA isotype-anticodon (contig vs. genomic gene) and rRNA region (45S regions, 5S,
+  5.8S, LSU/SSU copies), coverage + conversion profile along the 45S, and a metaprofile along mature tRNAs
+  (100 bins incl. CCA); the alignment-filter statistics are shown as well.
+* Motif search on clusters outside tRNAs / rRNAs by default (`motif_exclude_small_rna: True`;
+  `rule motif_input` writes `motif_enrichment/<sample>_motif_input.bed`).
+
+Tests: `tests/test_small_rna.py` (regions, strand-aware discarding, summary tables, profiles, motif input),
+`test_workflow_dryrun.py::test_small_rna_options_dag`, `test_integration.py::test_discard_small_rna`, and
+the full-workflow test with the extended reference now checks the summary, the report section and that
+no tRNA / rRNA cluster reaches MEME.
+
+### 2.7 Repeat filter (`rem_rep`) vs. extended-reference contigs
+With both on, the filter library would remove tRNA / rRNA / snRNA reads before genome mapping, so they
+could never reach the contigs. New `rep_library_exclude_contig_rnas` ("" = follows `extended_reference`):
+the filter library is then built without the 45S, without GTF rRNA genes and without the Dfam families of
+the contig RNAs (`tRNA-*`, LSU/SSU-rRNA, 5S, 7SLRNA, 7SK, HY1-5, U1-U7; snoRNA families such as U3/U8/U13
+and BC200 stay), in its own directory (`rep_library_no_contig_rnas/`, `rep_index_no_contig_rnas/`).
+A warning is printed when `rem_rep` + `extended_reference` are combined with a user `rep_idx` or with the
+exclusion switched off. The contigs therefore keep their reads by default; the filter stays opt-in.
+Tests: `test_replib.py::test_contig_rna_families_excluded`, `::test_rep_sources_follow_extended_reference`,
+`test_workflow_dryrun.py::test_rem_rep_with_extended_reference`.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
