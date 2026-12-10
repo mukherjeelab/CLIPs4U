@@ -558,6 +558,40 @@ Per read length (correct / wrong %):
 Outlook for Phase 4: a hybrid (4-letter bowtie for short reads / reads without conversions, HISAT-3N for
 ≥ 20 nt conversion-rich reads) and the length budget are the most promising; real-data comparison below.
 
+**Real data: ZFP36** (SRR1046759, 2,065,673 collapsed reads, genome-only GENCODE v50, otherwise default
+config; `/DATA/CLIPs4U_runs/align_real`, `benchmark/alignment/compare_runs.py`, reference run = bowtie;
+filtered = conversion specificity > 0.6; adapter = clusters containing the RA5 5' adapter
+`[CT]T[AG][CT]AG[CT][CT][CT]GA[CT]GA[CT][CT]`):
+
+| run | kept reads | multimapper-suppressed | clusters | filtered | pc genes (shared / new / lost) | 3'UTR clusters (shared / new / lost) | T>C events | ARE motif (MEME) | adapter clusters (reads) | wall time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| bowtie `-v 1 -m 10` (default) | 600,770 | 242,524 | 2,997 | 2,382 | 1,458 | 1,643 | 36,663 | 1.5e-112 | 1 (9) | 26 min |
+| bowtie + budget `15:0,20:1` | 421,238 | 242,524 | 2,733 | 2,173 | 1,369 (1,368 / 1 / 90) | 1,532 (1,531 / 1 / 112) | 30,660 | 3.3e-091 | 0 | 19 min |
+| (a) bowtie conversion-aware | 714,364 | 405,887 | 11,012 | 10,030 | 3,502 (1,427 / 2,075 / 31) | 3,232 (1,585 / 1,647 / 58) | 480,691 | 3.4e-423 | 8 (16,128) | 50 min |
+| (a) + budget `15:0,20:2,26:3` | 510,774 | 160,360 | 5,952 | 5,146 | 2,430 (1,393 / 1,037 / 65) | 2,710 (1,529 / 1,181 / 114) | 149,256 | 1.9e-216 | 1 (34) | 44 min |
+| (c) HISAT-3N | 404,406 | 23,198 | 11,772 | 11,234 | 3,380 (1,253 / 2,127 / 205) | 2,270 (1,288 / 982 / 355) | 728,185 | 5.1e-622 | 21 (1,393) | 49 min |
+| (c) + budget `15:0,20:2,26:3` | 218,244 | 20,221 | 4,337 | 3,804 | 1,871 (1,198 / 673 / 260) | 1,919 (1,242 / 677 / 401) | 111,238 | 3.1e-243 | 0 | 31 min |
+
+(b) NextGenMap was not run on real data (59 min for 200k simulated reads, lowest precision).
+
+* **Conversion-aware alignment recovers real binding sites.** (a) keeps 98 % of the default's protein-coding
+  genes, adds 2,075 and makes the ARE (UAUUUAU) motif much stronger (E 1.5e-112 → 3.4e-423); T>C
+  events increase 13×. HISAT-3N gives the strongest ARE (5.1e-622) but loses 205 default genes / 355
+  3'UTR clusters (3-letter multimappers, short reads; consistent with the simulation).
+* **5' adapter artefact.** Reads that still contain the RA5 5' adapter (`GTTCAGAGTTCTACAGTCCGACGATC`) align
+  to genomic adapter look-alikes where adapter C sits on genome T, counted as T>C: with (a) 8 clusters /
+  16,128 reads, an extra MEME motif `CTACAGTCYGAYGATC` (E 2.0e-094). The length budget removes them
+  (1 cluster / 34 reads); HISAT-3N has 21 small ones. **Recommendation: set `five_prime_adapter` whenever
+  conversion-aware alignment is used.**
+* **The length budget trades sites for precision.** It halves (a) (11,012 → 5,952 clusters) and cuts
+  HISAT-3N's 126k reads with ≥ 3 conversions to 1.4k. On the default bowtie it removes 30 % of kept reads
+  but only 9 % of clusters (90 genes lost, nothing new). Whether the removed sites are false cannot be
+  decided from ZFP36 alone - to be measured in Phase 4 (simulation per read class + La/SSB).
+* Multimapper suppression rises with (a) (with up to 3 mismatches more reads have > 10 equally good hits); HISAT-3N
+  suppresses few reads but rejects 316k for too many mismatches / conversions.
+* Default unchanged (bowtie `-v 1 -m 10`); all approaches remain opt-in. Candidate default for Phase 4:
+  (a) + budget, or the bowtie / HISAT-3N hybrid.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

@@ -62,11 +62,11 @@ Tasks (workplan agreed 2026-12-10):
 Defaults chosen: `extended_reference` off until Phase 4; dbSNP MAF ≥ 1 %; MODOMICS positions transferred
 to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S unit (not the full rDNA repeat).
 
-## Phase 3 – Aligner options ◐
+## Phase 3 – Aligner options ☑
 1. ☑ bowtie2 as a third aligner: `--end-to-end` first. `--local` only with soft clips converted to hard
    clips (+ MD recomputed) before PARalyzer – Phase 2.2 showed soft clips are mis-counted.
 2. ☑ Aligner settings exposed consistently (mismatches, multimappers) for bowtie / bowtie2 / STAR.
-3. ☐ Conversion-aware alignment, three approaches compared against bowtie `-v 1`:
+3. ☑ Conversion-aware alignment, three approaches compared against bowtie `-v 1`:
    a. bowtie post-filter: `-v 2/3 -a`, keep hits whose extra mismatches are T>C (read orientation),
       ≤1 other mismatch; multimapper counting moved after the filter (no new aligner).
    b. SLAM-seq-style asymmetric scoring (NextGenMap / Slamdunk): T>C cheap, all other mismatches full
@@ -75,6 +75,8 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
    Evaluation: simulated reads with known origin + ZFP36 + La/SSB – rescued multi-conversion reads,
    reads lost to multimapping, copy/pseudogene assignment, cluster changes. Ideas to reuse: Slamdunk
    multimapper rescue within one locus/identical copies, GRAND-SLAM-like conversion-rate mixture model.
+   Result (dev_changes 3.3): all opt-in; (a) + length budget and a bowtie / HISAT-3N hybrid go to Phase 4;
+   set `five_prime_adapter` with conversion-aware alignment (adapter look-alikes give false T>C).
 
 ## Phase 4 – Reference/aligner experiment ☐
 Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask,
