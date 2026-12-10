@@ -484,6 +484,11 @@ Seed settings for 15–50 nt reads: `--end-to-end -N 0 -L 10 -i S,1,0.5 -D 20 -R
 (random 200 kb genome, 6,000 reads of 15–40 nt with 0–2 mismatches and 0–3 T>C) bowtie2 with these
 settings + selection gives exactly the bowtie `-v 1 -m 10 --best --strata` result (1,577 of 1,579 expected
 reads correct, the same two 15/16-nt misses); `--very-sensitive` (-L 20) misses one more 15-nt read.
+**At human scale bowtie2 is not identical to bowtie** (3.3 benchmark below): bowtie2 `-k` returns valid
+hits in no particular order, so a full hit list (`-k 2M+1` reached) must be treated as possibly
+incomplete and the read is suppressed; bowtie `-k --best` lists hits best-first, which allows an exact
+completeness check (`--best-first`). bowtie2 is therefore more conservative: 45.4 % correct / 10.2 %
+wrong vs. bowtie 48.7 % / 16.1 % on the simulated set.
 
 **Soft clips.** The selection step rejects soft-clipped alignments (`soft_clipping: reject`, default) or
 converts them to hard clips (`hard_clip`: SEQ/QUAL trimmed; MD and NM describe aligned bases only and stay
@@ -505,6 +510,53 @@ options that the workflow sets (`-k`, `--score-min`, `--mp`, ...) are refused in
 bowtie2 values such as `-i S,1,0.5`).
 Tests: `test_alnselect.py`, `test_aligners.py`, dry-run DAG tests, integration
 `test_bowtie2_end_to_end`, `test_bowtie2_local_only_with_hard_clips`.
+
+### 3.3 Conversion-aware alignment (experimental)
+Options: `conversion_aware: True` (bowtie: `-v N+K -k 2M+1 --best`, bowtie2: score threshold for N+K
+mismatches), `aligner: ngm` (NextGenMap `--slam-seq 2 -e`), `aligner: hisat3n` (`--base-change T,C
+--no-softclip`), `max_conversions` (default bowtie 3-N, others 4), and `mismatch_length_budget`
+(`15:0,20:2,26:3`: reads whose best alignment has more mismatches incl. conversions than allowed for
+their length are discarded). All go through the selection step: best stratum = fewest non-conversion
+mismatches, then fewest conversions; conversions counted from MD in read orientation (HISAT-3N writes MD
+against the original reference, NM without conversions). With bowtie the full `-k` list is checked
+exactly: unlisted hits have at least as many mismatches as the worst listed one, so the best stratum is
+complete when that worst hit exceeds o*+c* and o*-1+K.
+
+**Benchmark** (`benchmark/alignment/`): 200,000 simulated sense reads from GENCODE v50 protein-coding /
+lncRNA exons (single exon), lengths as the collapsed ZFP36 reads (15–33 nt + 36 nt), balanced classes
+of 0–4 T>C (read orientation) × 0–1 other mismatches, truth in the read name. Correct = true locus and
+strand, equivalent = identical reference sequence elsewhere, wrong = elsewhere. Weighted for a plausible
+PAR-CLIP mix (T>C 0/1/2/3/4: 45/30/15/7/3 %, other mismatch 0/1: 85/15 %; `weighted.py`):
+
+| approach | correct | wrong | equivalent | precision | time (200k, 6–8 thr.) |
+|---|---|---|---|---|---|
+| bowtie `-v 1 -m 10` (current default) | 48.7 % | 16.1 % | 5.9 % | 75.1 % | 5 s |
+| bowtie + budget `15:0,20:1` | 46.3 % | 9.6 % | 5.6 % | 82.8 % | – |
+| bowtie2 end-to-end (3.1 default) | 45.4 % | 10.2 % | 2.7 % | 81.7 % | 1.5 min |
+| (a) bowtie conversion-aware (1 + 2 T>C) | 60.5 % | 13.7 % | 6.9 % | 81.5 % | 1.9 min |
+| (a) + budget `15:0,20:2,26:3` | 55.6 % | 9.6 % | 6.2 % | 85.2 % | – |
+| bowtie2 conversion-aware (1 + 4) | 26.4 % | 0.5 % | 1.2 % | 98.2 % | 1.3 min |
+| (b) NextGenMap SLAM-seq e2e | 57.1 % | 20.7 % | 6.2 % | 73.4 % | 59 min, 14.8 GB |
+| (b) + budget | 51.1 % | 10.0 % | 5.4 % | 83.7 % | – |
+| (c) HISAT-3N (3-letter) | 51.9 % | 5.4 % | 3.4 % | 90.6 % | 20 s |
+| (c) + budget `15:0,20:2,26:3` | 46.1 % | 2.0 % | 2.9 % | 95.9 % | – |
+
+Per read length (correct / wrong %):
+* **The current default misplaces short reads with mismatches**: bowtie `-v 1`, 15–19 nt, one T>C:
+  19 / 48; one other mismatch: 17 / 50. Reads ≥ 20 nt with ≥ 2 mismatches can never be placed correctly
+  and 9–15 % of them go to a wrong locus.
+* (a) bowtie conversion-aware rescues 2 T>C at ≥ 20 nt (20–25 nt: 0 → 79 / 7; > 25 nt: 0 → 91 / 3), but
+  reads beyond the budget (3–4 T>C) are misplaced more often (20–25 nt: 12 → 37 % wrong) and reads with
+  one real mismatch lose to loci that differ only by T>C (m1c0 57 → 48 % correct).
+* (c) HISAT-3N: recall independent of the conversion count (m0: 62/57/56/54/53 % for 0–4 T>C; > 25 nt:
+  90–91 %, ≤ 2 % wrong); weak for 15–19 nt (perfect reads 20 % correct – the 3-letter alphabet makes them
+  multimappers) and for reads with an additional mismatch (10–17 %; 20–25 nt: ~27 % wrong).
+* bowtie2 conversion-aware with `-k 21`: unordered hit lists fill up with 5-mismatch hits, 91k reads
+  suppressed – not usable in this form. NextGenMap: best raw recall but lowest precision, slow; its
+  hash table overflows a 32-bit counter with `--kmer-skip 0` on GRCh38 (reported, results still sane).
+
+Outlook for Phase 4: a hybrid (4-letter bowtie for short reads / reads without conversions, HISAT-3N for
+≥ 20 nt conversion-rich reads) and the length budget are the most promising; real-data comparison below.
 
 ## 7. Known limitations / next steps
 
