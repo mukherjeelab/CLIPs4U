@@ -1,6 +1,7 @@
 """Extended reference (genome + mature small-RNA contigs), Phase 2.3."""
 
 import gzip
+import re
 
 import pytest
 
@@ -173,10 +174,11 @@ def test_build_cli_and_masked_genome(tmp_path):
     _write_table(trna, [_row("tRNA-Ala-AGC-1-1", "chr1", 6, 13, "+"), _row("tRNA-Ala-AGC-1-2", "chr1", 24, 31, "+")])
     user = tmp_path / "u.fa"
     user.write_text(">RNY5\nACGTTT\n")
-    out = {k: str(tmp_path / f"{k}.out") for k in ("fasta", "manifest", "copies")}
+    out = {k: str(tmp_path / f"{k}.out") for k in ("fasta", "manifest", "copies", "gtf")}
     rc = bec.main(["--classes", "trna,mt_trna,ncrna", "--organism", "hs", "--genome", genome, "--gtf", str(gtf),
                    "--trna-table", str(trna), "--user-fasta", str(user), "--flank", "2",
-                   "--fasta", out["fasta"], "--manifest", out["manifest"], "--copies", out["copies"]])
+                   "--fasta", out["fasta"], "--manifest", out["manifest"], "--copies", out["copies"],
+                   "--gtf-out", out["gtf"]])
     assert rc == 0
     seqs = dict(read_fasta(out["fasta"]))
     # the tRNA and RNA5S1 happen to share CCCGGTTT, but the tRNA gets CCA -> different contigs
@@ -184,6 +186,8 @@ def test_build_cli_and_masked_genome(tmp_path):
                     "ext_RNU1-1": revcomp(GENOME["chr1"][36:45]), "ext_user_RNY5": "ACGTTT"}
     manifest = open(out["manifest"]).read()
     assert "ext_tRNA-Ala-AGC-1\ttrna\t11\t2\t2\t" in manifest
+    gtf_contigs = {ln.split("\t")[0] for ln in open(out["gtf"])}
+    assert gtf_contigs == set(seqs)
 
     for mode, expect in (("none", GENOME["chr1"]),
                          ("partial", None), ("full", None)):
@@ -237,3 +241,51 @@ def test_config_and_paths(defaults, repo_dir, tmp_path):
 def test_config_errors(defaults, repo_dir, kw, msg):
     with pytest.raises(ConfigError, match=msg):
         _cfg(defaults, repo_dir, **kw)
+
+
+def test_45s_regions():
+    feats = [(1, 12, "rRNA", "RNA, 45S"), (3, 4, "misc_feature", "18S rRNA"), (6, 6, "misc_feature", "5.8S rRNA"),
+             (8, 10, "misc_feature", "28S rRNA")]
+    assert extref.rrna45s_regions(12, feats) == [(1, 2, "5'ETS"), (3, 4, "18S"), (5, 5, "ITS1"), (6, 6, "5.8S"),
+                                                 (7, 7, "ITS2"), (8, 10, "28S"), (11, 12, "3'ETS")]
+    assert extref.rrna45s_regions(12, feats[:2]) == [(1, 12, "45S")]
+    # mouse RefSeq record has no sub-features -> coordinates mapped from BK000964.3
+    assert [r[2] for r in extref.rrna45s_regions(13400, extref.KNOWN_45S_FEATURES["NR_046233.2"])] == [
+        "5'ETS", "18S", "ITS1", "5.8S", "ITS2", "28S", "3'ETS"]
+
+
+def test_contig_gtf_records():
+    contigs = extref.finalize([
+        {"cls": "trna", "name": "tRNA-Ala-AGC-1", "seq": "A" * 75, "members": ["tRNA-Ala-AGC-1-1", "tRNA-Ala-AGC-1-2"]},
+        {"cls": "mt_trna", "name": "MT-TF", "seq": "A" * 70, "members": ["MT-TF"]},
+        {"cls": "ncrna", "name": "RNA5S1", "seq": "A" * 120, "members": ["RNA5S1"], "gene_type": "rRNA"},
+        {"cls": "rrna45s", "name": "rRNA45S", "seq": "A" * 12, "members": ["NR_X"],
+         "features": [(3, 4, "misc_feature", "18S rRNA"), (6, 6, "misc_feature", "5.8S rRNA"),
+                      (8, 10, "misc_feature", "28S rRNA")]},
+        {"cls": "user", "name": "user_RNY5", "seq": "A" * 80, "members": ["RNY5"]},
+    ])
+    gtf = extref.contig_gtf(contigs)
+    lines = [ln.split("\t") for ln in gtf.splitlines()]
+    assert {ln[2] for ln in lines} == {"gene", "transcript", "exon"} and all(ln[6] == "+" for ln in lines)
+    exons = [ln for ln in lines if ln[2] == "exon"]
+    by_gene = {re.search(r'gene_id "([^"]+)"', ln[8]).group(1): ln for ln in exons}
+    ala = by_gene["ext_tRNA-Ala-AGC-1"]
+    assert (ala[0], ala[3], ala[4]) == ("ext_tRNA-Ala-AGC-1", "1", "75")
+    assert 'gene_type "tRNA_mature"' in ala[8] and 'transcript_type "Ala"' in ala[8] and 'anticodon "AGC"' in ala[8]
+    assert 'members "tRNA-Ala-AGC-1-1,tRNA-Ala-AGC-1-2"' in ala[8]
+    assert 'gene_type "Mt_tRNA_mature"' in by_gene["ext_MT-TF"][8]
+    assert 'gene_type "rRNA"' in by_gene["ext_RNA5S1"][8]
+    assert 'gene_type "user_contig"' in by_gene["ext_user_RNY5"][8]
+    regions = [(ln[3], ln[4], re.search(r'gene_name "([^"]+)"', ln[8]).group(1)) for ln in exons
+               if ln[0] == "ext_rRNA45S"]
+    assert regions[1] == ("3", "4", "45S_18S") and regions[-1] == ("11", "12", "45S_3'ETS")
+    assert "ext_rRNA45S_5ETS" in by_gene and all('gene_type "rRNA_45S"' in by_gene[g][8]
+                                                 for g in by_gene if g.startswith("ext_rRNA45S"))
+
+
+@pytest.mark.parametrize("organism", ["hs", "mm"])
+def test_contig_gene_types_are_ranked(repo_dir, organism):
+    ranks = open(f"{repo_dir}/annotation/{organism}/annot_categories.txt").read().split()
+    for t in extref.CONTIG_GENE_TYPES.values():
+        assert t in ranks
+    assert ranks.index("tRNA_mature") < ranks.index("protein_coding")

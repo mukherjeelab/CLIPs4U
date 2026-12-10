@@ -300,6 +300,26 @@ clusters on the contigs reproduce the contig sequence and reach the CCA end; in 
 of the 12-copy family are suppressed by `-m 10`, in `partial`/`full` they map to the contig and no read
 is left on the genomic tRNA copies; partial keeps the intron, full masks intron and flanks.
 
+### 2.4 Annotation of the contigs
+* `build_extra_contigs.py --gtf-out` writes GTF records (gene/transcript/exon, + strand) for every contig;
+  `extended_gtf` = genome GTF + contig records → `extended_annotation_rds` (used by the annotation and the
+  report) and `check_annotation_categories`. The STAR index keeps the genome GTF (contigs have no junctions).
+* Gene types: `tRNA_mature` (with `transcript_type` = isotype, `anticodon`, `members` = genes merged into the
+  contig), `Mt_tRNA_mature`, `rRNA_45S` – one gene per region 5'ETS/18S/ITS1/5.8S/ITS2/28S/3'ETS
+  (`gene_name` 45S_18S, ...; a 45S without coordinates is a single `45S` region), `user_contig`;
+  ncRNA contigs keep the gene type of their gene (snRNA, rRNA, misc_RNA, vault_RNA, ribozyme).
+* Mouse NR_046233.2 has no sub-features in RefSeq: 18S 4008-5877, 5.8S 6878-7034 and 28S 8123-12849 were
+  mapped from BK000964.3 by exact sequence matching (1-7034 identical; 3 nt indel in 28S).
+* Ranks: `rRNA_45S` after rRNA, `tRNA_mature` after tRNA, `Mt_tRNA_mature` after Mt_tRNA, `user_contig`
+  before TEC (both organisms). No change was needed in the R annotation: clusters on contigs only
+  overlap the contig records; the random background stays on the main chromosomes.
+* Index logs moved to `<reference dir>/logs/` (different masking modes no longer share a log file).
+
+Tests: `test_extref.py::test_45s_regions`, `::test_contig_gtf_records`, `::test_contig_gene_types_are_ranked`;
+`test_integration.py::test_full_workflow_with_extended_reference` (rule all incl. R annotation, MEME and
+report: Ala/Tyr contig clusters → `tRNA_mature` + isodecoder name, 45S → `rRNA_45S`; clusters left on
+genomic copies in mode `none` keep their genomic `tRNA` label).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.

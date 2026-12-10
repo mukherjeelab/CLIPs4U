@@ -1,7 +1,10 @@
 rRNA
+rRNA_45S
 Mt_rRNA
 tRNA
+tRNA_mature
 Mt_tRNA
+Mt_tRNA_mature
 snRNA
 snoRNA
 scRNA
@@ -36,4 +39,5 @@ transcribed_unprocessed_pseudogene
 transcribed_unitary_pseudogene
 unitary_pseudogene
 pseudogene
+user_contig
 TEC

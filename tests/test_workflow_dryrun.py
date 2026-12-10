@@ -194,9 +194,11 @@ def test_extended_reference_dag(project, tmp_path):
     assert res.returncode == 0, res.stderr + res.stdout
     counts = job_counts(res.stdout)
     for rule in ("fetch_rrna45s_record", "build_extra_contigs", "build_extended_genome", "faidx_extended_genome",
-                 "extended_genome_2bit", "star_index", "build_trna_table", "build_repeats_table"):
+                 "extended_genome_2bit", "star_index", "build_trna_table", "build_repeats_table",
+                 "extended_gtf", "extended_annotation_rds", "check_annotation_categories"):
         assert counts.get(rule) == 1, (rule, counts)
-    assert "genome_2bit" not in counts  # the plain genome's 2bit is not needed
+    # the plain genome's 2bit and annotation RDS are not needed
+    assert "genome_2bit" not in counts and "main_annotation_rds" not in counts
     gdir = f"{tmp_path}/resources/GRCh38_gencode_50"
     out = res.stdout
     assert "id=NR_046235.3&rettype=gb" in out
@@ -205,6 +207,7 @@ def test_extended_reference_dag(project, tmp_path):
     assert f"--genomeDir {gdir}/ext_all_partial/star_index" in out
     assert f"--genome {gdir}/ext_all_partial/genome.fa" in out  # add_conv_stats
     assert f"{gdir}/ext_all_partial/genome.2bit" in out  # PARalyzer input
+    assert f"{gdir}/extra_contigs_all/main_annotation.rds" in out  # annotation + report
 
 
 def test_user_supplied_annotation_sources(project, tmp_path):

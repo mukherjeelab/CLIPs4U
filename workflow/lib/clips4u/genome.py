@@ -209,6 +209,9 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
             "ext_contigs": os.path.join(cdir, "contigs.fa"),
             "ext_manifest": os.path.join(cdir, "contigs.tsv"),
             "ext_copies": os.path.join(cdir, "genomic_copies.bed"),
+            "ext_contigs_gtf": os.path.join(cdir, "contigs.gtf"),
+            "ref_gtf": os.path.join(cdir, "annotation.gtf"),
+            "ref_main_annot": os.path.join(cdir, "main_annotation.rds"),
             "ext_dir": rdir,
             "ext_masked_bed": os.path.join(rdir, "masked_regions.bed"),
             "ref_dir": rdir,
@@ -218,7 +221,8 @@ def resource_paths(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         })
     else:
         paths.update({"extended": False, "ref_dir": gdir, "ref_fasta": paths["genome"], "ref_fai": paths["fai"],
-                      "ref_2bit": paths["genome_2bit"]})
+                      "ref_2bit": paths["genome_2bit"], "ref_gtf": paths["gtf"],
+                      "ref_main_annot": paths["main_annot"]})
     if cfg["bowtie_index_dir"]:
         paths["bowtie_index"] = cfg["bowtie_index_dir"]
         paths["bowtie_index_user"] = True

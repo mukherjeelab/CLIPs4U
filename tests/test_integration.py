@@ -313,3 +313,22 @@ def test_masking_modes_move_reads_to_contigs(extended_runs):
             assert set(chrom3[t["start0"]:t["start0"] + 38]) == {"N"}
         assert (set(chrom3[intron[0]:intron[1]]) == {"N"}) == (mode == "full")
         assert (chrom3[tyr["start0"] - 10:tyr["start0"]] == "N" * 10) == (mode == "full")
+
+
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+                    reason="full runtime environment (env.yml) not available")
+def test_full_workflow_with_extended_reference(tmp_path):
+    """rule all with the small-RNA contigs: contig clusters are annotated from the contig GTF records."""
+    info = make_project(str(tmp_path), samples=("siteA",), small_rna=True)
+    res = run(info["work"], info["config"], [])
+    assert res.returncode == 0, res.stderr[-8000:]
+    work = info["work"]
+    annot = list(csv.DictReader(open(os.path.join(work, "annot", "siteA_clusters_annotated.tsv")), delimiter="\t"))
+    by_chrom = {r["chromosome"]: r for r in annot if r["chromosome"].startswith("ext_")}
+    assert (by_chrom["ext_tRNA-Ala-AGC-1"]["gene_type"], by_chrom["ext_tRNA-Ala-AGC-1"]["gene_name"]) == \
+        ("tRNA_mature", "tRNA-Ala-AGC-1")
+    assert by_chrom["ext_tRNA-Tyr-GTA-1"]["gene_type"] == "tRNA_mature"
+    assert (by_chrom["ext_rRNA45S"]["gene_type"], by_chrom["ext_rRNA45S"]["gene_name"]) == ("rRNA_45S", "45S")
+    assert "all gene types are ranked" in open(os.path.join(work, "qc", "annotation_categories_check.txt")).read()
+    report = open(os.path.join(work, "final_report.html")).read()
+    assert "Quitting from" not in report and "## Error" not in report

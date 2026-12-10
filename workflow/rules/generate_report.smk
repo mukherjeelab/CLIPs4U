@@ -4,7 +4,7 @@ rule generate_report:
         expand("motif_enrichment/{sample}_report.txt", sample=SAMPLES),
         expand("genome_viewer_files/{sample}_report.txt", sample=SAMPLES),
         expand("qc/fastqc/{sample}_fastqc.zip", sample=SAMPLES),
-        main_annot=REF["main_annot"],
+        main_annot=REF["ref_main_annot"],
         script=os.path.join(workflow.basedir, "scripts", "generate_report.R"),
         rmd=os.path.join(workflow.basedir, "scripts", "report.Rmd"),
     output:

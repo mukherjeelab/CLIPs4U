@@ -48,7 +48,7 @@ Tasks (workplan agreed 2026-12-10):
   Genomic copies: `none` / `full` (gene ± flank → N) / `partial` (mature body → N; leader, trailer, intron kept).
   Combined FASTA, `.fai`, 2bit, bowtie/STAR indexes, contig manifest. Config: `extended_reference`,
   `extra_contigs`, `genomic_copy_masking`.
-* 2.4 ☐ GTF extension for the contigs (`tRNA_mature`, `Mt_tRNA_mature`, `rRNA_45S` with
+* 2.4 ☑ GTF extension for the contigs (`tRNA_mature`, `Mt_tRNA_mature`, `rRNA_45S` with
   5'ETS/18S/ITS1/5.8S/ITS2/28S/3'ETS), ranks, isotype/anticodon labels.
 * 2.5 ☐ Mask of false-conversion sites (MODOMICS for tRNA, RMBase v3 for rRNA, dbSNP common T/C SNVs
   MAF ≥ 1 %, user VCF, optional control library). Because PARalyzer reads conversions from MD, masking is

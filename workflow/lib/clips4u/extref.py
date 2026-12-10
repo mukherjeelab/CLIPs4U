@@ -169,7 +169,8 @@ def ncrna_contigs(gtf_records: dict, fetch, names):
             missing.append(name)
             continue
         seq = transcript_sequence(fetch, canonical[name][1])
-        g = groups.setdefault(seq, {"cls": "ncrna", "name": name, "seq": seq, "members": [], "copies": []})
+        g = groups.setdefault(seq, {"cls": "ncrna", "name": name, "seq": seq, "members": [], "copies": [],
+                                    "gene_type": canonical[name][1]["gene_type"]})
         g["members"].append(name)
     if groups:
         seen = set()
@@ -331,6 +332,48 @@ def apply_mask(seq: str, intervals) -> str:
     for s, e in intervals:
         buf[s:e] = b"N" * (min(e, len(buf)) - s)
     return buf.decode("ascii")
+
+
+#: gene types of the contig annotation (ranked in annotation/<organism>/annot_categories.txt)
+CONTIG_GENE_TYPES = {"trna": "tRNA_mature", "mt_trna": "Mt_tRNA_mature", "rrna45s": "rRNA_45S",
+                     "user": "user_contig"}
+
+
+def _gtf_line(contig, start, end, feature, attrs) -> str:
+    text = " ".join(f'{k} "{v}";' for k, v in attrs.items() if v not in (None, ""))
+    return f"{contig}\tCLIPs4U\t{feature}\t{start}\t{end}\t.\t+\t.\t{text}\n"
+
+
+def contig_gtf(contigs) -> str:
+    """GTF records (gene, transcript, exon) for the contigs.
+
+    tRNA contigs carry the isotype (``transcript_type``) and anticodon; the 45S is split into
+    its regions (one gene per region, ``gene_name`` 45S_18S, 45S_ITS1, ...); ncRNA contigs keep
+    the gene type of their GTF gene (snRNA, rRNA, misc_RNA, ...)."""
+    out = []
+    for c in contigs:
+        cls, contig, length = c["cls"], c["contig"], len(c["seq"])
+        gene_type = c.get("gene_type") or CONTIG_GENE_TYPES.get(cls, "user_contig")
+        base = {"gene_type": gene_type, "contig_class": cls, "members": ",".join(c["members"][:50])}
+        if cls == "rrna45s":
+            pieces = [(s, e, name if name == "45S" else f"45S_{name}", name)
+                      for s, e, name in rrna45s_regions(length, c.get("features", []))]
+        elif cls == "trna":
+            parts = c["name"].split("-")
+            isotype, anticodon = (parts[1], parts[2]) if len(parts) >= 3 else ("", "")
+            base.update({"transcript_type": isotype, "anticodon": anticodon})
+            pieces = [(1, length, c["name"], None)]
+        else:
+            pieces = [(1, length, c["name"], None)]
+        for start, end, gene_name, region in pieces:
+            gid = contig if len(pieces) == 1 else f"{contig}_{region.replace(chr(39), '')}"
+            attrs = {"gene_id": gid, "transcript_id": gid + ".1", "gene_name": gene_name, **base}
+            if region:
+                attrs["transcript_type"] = region
+            attrs.setdefault("transcript_type", gene_type)
+            for feature in ("gene", "transcript", "exon"):
+                out.append(_gtf_line(contig, start, end, feature, attrs))
+    return "".join(out)
 
 
 def read_manifest(path: str) -> list[dict]:

@@ -114,7 +114,7 @@ if not REF["bowtie_index_user"]:
             extra=P["bowtie_index_params"].replace(",", " "),
         threads: THREADS
         log:
-            os.path.join(GENOME_LOGS, "bowtie_index.log"),
+            os.path.join(REF["ref_dir"], "logs", "bowtie_index.log"),
         shell:
             "bowtie-build --threads {threads} {params.extra} -f {input.fasta} {params.prefix} > {log} 2>&1"
 
@@ -136,7 +136,7 @@ if not REF["star_index_user"]:
         resources:
             mem_mb=40000,
         log:
-            os.path.join(GENOME_LOGS, "star_index.log"),
+            os.path.join(REF["ref_dir"], "logs", "star_index.log"),
         shell:
             """
             STAR {params.extra} --runThreadN {threads} --genomeDir {params.outdir} \

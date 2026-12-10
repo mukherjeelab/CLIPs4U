@@ -2,7 +2,7 @@ rule check_annotation_categories:
     # Warn about GTF gene types that are missing from the rank file: overlaps
     # with them would silently be ignored by the annotation step.
     input:
-        gtf=REF["gtf"],
+        gtf=REF["ref_gtf"],
         ranks=P["annot_rank"],
     output:
         "qc/annotation_categories_check.txt",
@@ -15,7 +15,7 @@ rule annotate_groups_and_clusters:
         groups="stats/{sample}_groups_conv_stats.tsv",
         clusters="stats/{sample}_clusters_conv_stats.tsv",
         annot_rank=P["annot_rank"],
-        main_annot=REF["main_annot"],
+        main_annot=REF["ref_main_annot"],
         trna_annot=REF["trna_annot"],
         repeats_annot=REF["repeats_annot"],
         fai=REF["ref_fai"],

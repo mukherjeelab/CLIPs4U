@@ -50,6 +50,7 @@ if REF["extended"]:
             fasta=REF["ext_contigs"],
             manifest=REF["ext_manifest"],
             copies=REF["ext_copies"],
+            gtf=REF["ext_contigs_gtf"],
         params:
             classes=",".join(P["extra_contigs"]) or "none",
             organism=P["organism"],
@@ -65,7 +66,8 @@ if REF["extended"]:
             python {input.script} --classes {params.classes} --organism {params.organism} \
                 --genome {input.genome} --gtf {input.gtf} {params.trna} {params.repeats} {params.rrna45s} \
                 {params.user} --flank {params.flank} \
-                --fasta {output.fasta} --manifest {output.manifest} --copies {output.copies} > {log} 2>&1
+                --fasta {output.fasta} --manifest {output.manifest} --copies {output.copies} \
+                --gtf-out {output.gtf} > {log} 2>&1
             """
 
     rule build_extended_genome:
@@ -103,3 +105,24 @@ if REF["extended"]:
             REF["ref_2bit"],
         shell:
             "faToTwoBit {input} {output}"
+
+    rule extended_gtf:
+        # GTF of the genome + records of the contigs (annotation, STAR splice junctions, rank check)
+        input:
+            gtf=REF["gtf"],
+            contigs=REF["ext_contigs_gtf"],
+        output:
+            REF["ref_gtf"],
+        shell:
+            "cat {input.gtf} {input.contigs} > {output}"
+
+    rule extended_annotation_rds:
+        input:
+            gtf=REF["ref_gtf"],
+            script=os.path.join(workflow.basedir, "scripts", "prepareAnnotFilesFromGtf.R"),
+        output:
+            REF["ref_main_annot"],
+        log:
+            os.path.join(REF["ext_contigs_dir"], "main_annotation_rds.log"),
+        shell:
+            "Rscript {input.script} {input.gtf} {output} > {log} 2>&1"

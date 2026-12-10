@@ -4,11 +4,11 @@
     build_extra_contigs.py --classes trna,mt_trna,rrna45s,ncrna --organism hs \
         --genome genome.fa --gtf annotation.gtf --trna-table trna_annotation.tsv.gz \
         --repeats-table repeats_annotation.tsv.gz --rrna45s 45S.gb [--user-fasta extra.fa] \
-        --flank 50 --fasta contigs.fa --manifest contigs.tsv --copies genomic_copies.bed
+        --flank 50 --fasta contigs.fa --manifest contigs.tsv --copies genomic_copies.bed --gtf-out contigs.gtf
 
-Outputs: contig FASTA (names ``ext_*``), a manifest (one line per contig) and a
+Outputs: contig FASTA (names ``ext_*``), a manifest (one line per contig), a
 BED6+ of the genomic copies each contig represents (column 5 = kind:
-body / intron / flank; column 7 = source gene).
+body / intron / flank; column 7 = source gene) and GTF records of the contigs.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ def main(argv=None) -> int:
     p.add_argument("--fasta", required=True)
     p.add_argument("--manifest", required=True)
     p.add_argument("--copies", required=True)
+    p.add_argument("--gtf-out")
     args = p.parse_args(argv)
 
     import pysam
@@ -108,6 +109,10 @@ def main(argv=None) -> int:
             for chrom, s, e, strand, kind, gene in sorted(c["copies"]):
                 if e > s:
                     out.write(f"{chrom}\t{s}\t{e}\t{c['contig']}\t{kind}\t{strand}\t{gene}\n")
+
+    if args.gtf_out:
+        with open(args.gtf_out, "w") as out:
+            out.write(extref.contig_gtf(contigs))
 
     by_class: dict = {}
     for c in contigs:
