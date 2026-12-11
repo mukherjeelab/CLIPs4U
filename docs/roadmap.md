@@ -78,7 +78,17 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
    Result (dev_changes 3.3): all opt-in; (a) + length budget and a bowtie / HISAT-3N hybrid go to Phase 4;
    set `five_prime_adapter` with conversion-aware alignment (adapter look-alikes give false T>C).
 
-## Phase 4 – Reference/aligner experiment ☐
+## Phase 4 – Reference/aligner experiment ◐
+1. ☑ `multimapper_assignment: prefer_contigs` - reads tied between a contig and its genomic copies go to
+   the contig (alternative to copy masking that keeps pre-tRNA reads; bowtie `-k 101 --best` + selection).
+2. ☑ Small-RNA read simulator with ground truth (`benchmark/smallrna/`): mature tRNA (incl. CCA),
+   pre-tRNA leader / trailer, 45S mature / spacer, other contig RNAs, mRNA background; 0-2 T>C,
+   0-1 other mismatch, 0-1 modification-like mismatch at known RT-signature sites.
+3. ◐ Grid on simulated reads: {genome, + contigs none / partial / full, none + prefer_contigs} ×
+   {bowtie -v1, -v2, conversion-aware + budget}; bowtie2 / HISAT-3N / STAR need extended indexes (later).
+4. ☐ Real data: La/SSB (none + prefer_contigs) and ZFP36 as mRNA control.
+5. ☐ Default strategy + documented alternatives.
+
 Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask,
 + contigs no mask with contig-preferring multimapper assignment} ×
 {bowtie -v1/-v2, bowtie2 end-to-end/local, STAR mismatch settings}.

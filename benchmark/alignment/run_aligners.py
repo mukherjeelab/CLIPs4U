@@ -27,6 +27,15 @@ APPROACHES = {
     "bowtie2_conv": {"aligner": "bowtie2", "conversion_aware": True},
     "ngm": {"aligner": "ngm"},
     "hisat3n": {"aligner": "hisat3n"},
+    # Phase 4 (extended reference: run with --ref-dir .../ext_all_<mode>)
+    "bowtie_v2": {"aligner": "bowtie", "max_mismatches": 2},
+    "bowtie_prefer": {"aligner": "bowtie", "extended_reference": True, "multimapper_assignment": "prefer_contigs"},
+    "bowtie_v2_prefer": {"aligner": "bowtie", "max_mismatches": 2, "extended_reference": True,
+                         "multimapper_assignment": "prefer_contigs"},
+    "bowtie_conv_budget": {"aligner": "bowtie", "conversion_aware": True, "mismatch_length_budget": "15:0,20:2,26:3"},
+    "bowtie_conv_budget_prefer": {"aligner": "bowtie", "conversion_aware": True,
+                                  "mismatch_length_budget": "15:0,20:2,26:3", "extended_reference": True,
+                                  "multimapper_assignment": "prefer_contigs"},
 }
 SELECT = os.path.join(REPO, "workflow", "scripts", "select_alignments.py")
 
@@ -40,7 +49,7 @@ def command(name, cfg, reads, ref_dir, outdir, threads):
     if a == "bowtie":
         idx = os.path.join(ref_dir, "bowtie_index", "bwt")
         aln = f"{timed} bowtie {al.bowtie_params(cfg)} -p {threads} -x {idx} -f {reads} 2> {out}.err"
-        if al.conversion_aware(cfg):
+        if al.uses_selection(cfg):
             return f"{aln} | {sel}"
         return f"{aln} | samtools view -h -F 4 - > {out}.sam"
     if a == "bowtie2":
