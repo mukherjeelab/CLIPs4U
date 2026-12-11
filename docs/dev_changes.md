@@ -771,6 +771,34 @@ single-threaded python and was the slowest part of the alignment). Read counts i
   the selection step should be roughly 5x faster.
 * bowtie2 / HISAT-3N on the extended reference are still to be run.
 
+### 4.4b ZFP36 mRNA control
+ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same settings as 4.4
+(`/DATA/CLIPs4U_runs/zfp36_ext`; pc genes / 3'UTR clusters as shared / new / lost vs `none`):
+
+| | genome only, bowtie -v1 (3.3) | none | none + prefer | genome only, conv.-aware + budget (3.3) | none, conv.-aware + budget | **none, conv.-aware + budget + prefer** |
+|---|---|---|---|---|---|---|
+| kept / suppressed reads | 600,770 / 242,524 | 594,204 / 249,567 | 624,737 / 219,034 | 510,774 / 160,360 | 505,464 / 166,176 | 556,219 / 115,822 |
+| clusters (filtered) | 2,997 (2,382) | 2,979 (2,367) | 2,634 (2,407) | 5,952 (5,146) | 5,957 (5,149) | **6,074 (5,649)** |
+| pc genes | 1,458 | 1,457 | 1,452 (1,296 / 156 / 161) | 2,430 | 2,426 (1,392 / 1,034 / 65) | **2,579 (1,397 / 1,182 / 60)** |
+| 3'UTR clusters | 1,643 | 1,643 | 1,667 (1,429 / 238 / 214) | 2,710 | 2,710 | **2,842** (1,533 / 1,309 / 110) |
+| ARE motif (MEME E) | 1.5e-112 | 4.2e-111 | 5.5e-096 | 1.9e-216 | 2.3e-193 | 1.2e-200 |
+| reads on 45S contig / lncRNA / repeat clusters | – / – / – | 48k / 280k / 94k | 731k / 5k / 9k | – | 52k / 252k / 172k | 682k / 19k / 25k |
+| wall time (MEME share) | 26 min | 45 min | 42 min | 44 min | 2 h 17 (~1 h 50) | 4 h 55 (~4 h) |
+
+* **The extended reference does not change mRNA results**: `none` vs genome only is identical at the gene /
+  3'UTR level for both aligner settings.
+* **prefer_contigs moves rRNA, not mRNA**: ~0.7 M reads that sat in "lncRNA" / repeat clusters on genomic rDNA
+  copies (chr21 p-arm, unplaced scaffolds) and in intronic 28S fragments of pc genes (SLCO5A1, GCNT1, HFM1:
+  ~15k reads) go to the 45S contig. That is the whole drop in clusters (2,979 → 2,634) and the pc-read loss;
+  filtered clusters rise. The pc-gene turnover with plain bowtie (156 / 161) is small genes near the cut-off.
+* **Candidate default (last column)**: most sites of all runs (2,579 pc genes, 2,842 3'UTR clusters, only 60 /
+  110 lost vs `none`), ARE as strong as conv.-aware + budget alone. Fewer reads are suppressed (116k vs 166k):
+  contig ties are no longer multimappers and `-k 101` (instead of `-k 21`) lets the selection prove more best
+  strata complete (likely the main source of the extra 150 genes; not verified). No soft-clipped reads.
+* **MEME is now the slowest step**: on conv.-aware runs (5–5.5k filtered clusters, 2–3x the default) it takes
+  2–4 h single-threaded, longer than the alignment. To do for Phase 5: cap the MEME input (e.g. top N clusters
+  by read count) or use STREME (`motif_method`).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
