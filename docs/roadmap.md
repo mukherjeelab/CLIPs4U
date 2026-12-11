@@ -88,7 +88,8 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
    {bowtie -v1, -v2, conversion-aware + budget}. Result: prefer_contigs ≥ masking for contig RNAs and
    keeps pre-tRNAs (54 % vs 0 %); conversion-aware + budget best for all classes. bowtie2 / HISAT-3N /
    STAR need extended indexes (open).
-4. ☐ Real data: La/SSB (none + prefer_contigs) and ZFP36 as mRNA control.
+4. ◐ Real data: La/SSB none + prefer_contigs done (contigs 19.3 M tRNA reads, 93 % of pre-tRNA reads kept,
+   5S off pseudogenes); open: + conversion-aware + budget, ZFP36 as mRNA control.
 5. ☐ Default strategy + documented alternatives.
 
 Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial mask,
