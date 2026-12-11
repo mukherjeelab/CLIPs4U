@@ -670,7 +670,11 @@ wrong = all classes pooled (140k reads):
   wrong rate of -v1 (mRNA 70 % correct / 7.7 % wrong vs -v1 40 / 11.0, -v2 62 / 15.6).
 * `full` masking adds nothing over `partial` for these classes (flank / intron masking matters only for
   reads that would otherwise land in the flanks).
-* ncRNA reads are wrong in ~17 % in every setting (most likely 1-mismatch pseudogenes; not analysed yet).
+* ncRNA reads are wrong in ~17 % in every setting. With none + prefer + conv.-aware + budget (3,646 reads):
+  mostly RNY3/4/1, RNU6-1/-7 and 5S reads on degenerate pseudo-copies annotated snRNA (1,147),
+  misc_RNA (1,059), inside protein-coding / lncRNA genes (1,499, retrocopies) or rRNA pseudogenes (155).
+  The simulated mismatch makes the read match a copy better than its source. Idea for 4.5: prefer a
+  contig hit up to one mismatch worse than the best hit (risk: pulls genuine copy-derived reads).
 
 ### 4.4 La/SSB with prefer_contigs
 SSB_T1, extended reference `none`, bowtie `-v 1` + `prefer_contigs` (1 h 27; alignment selection is
