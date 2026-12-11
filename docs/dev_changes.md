@@ -690,7 +690,8 @@ wrong = all classes pooled (140k reads):
   mRNA and pre-tRNA (leader / trailer) reads are identical with and without slack (correct 70.5 %,
   54.1 / 54.3 % with conv.-aware + budget), so in the simulation the slack takes nothing from genomic
   RNAs. Reads switched: 1,145 (prefer) / 5,179 (conv.-aware + budget). "Not aligned" rises by ~1 point
-  with the budget: the contig hit has one mismatch more and can exceed the length budget. The
+  with the budget: the contig hit has one mismatch more and can exceed the length budget (fixed in d96140e:
+  the read then stays on its genomic hit). The
   simulation has no transcribed pseudo-copies, so the risk named above must be checked on real data.
 
 ### 4.3b Other aligners on simulated reads (bowtie2, HISAT-3N, STAR)
