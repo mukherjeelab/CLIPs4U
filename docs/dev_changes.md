@@ -675,6 +675,23 @@ wrong = all classes pooled (140k reads):
   misc_RNA (1,059), inside protein-coding / lncRNA genes (1,499, retrocopies) or rRNA pseudogenes (155).
   The simulated mismatch makes the read match a copy better than its source. Idea for 4.5: prefer a
   contig hit up to one mismatch worse than the best hit (risk: pulls genuine copy-derived reads).
+* **`contig_mismatch_slack: 1`** (experimental, opt-in; with `prefer_contigs`): a contig hit with one
+  more mismatch (incl. conversions) than the best genomic hits wins, if its stratum is fully listed
+  (bowtie `-k 101 --best`: the worst listed hit has more mismatches). Simulated reads, reference `none`
+  (% of class, contig / other contig / wrong / not aligned):
+
+  | class | prefer | prefer + slack 1 | conv.-aware + budget + prefer | ... + slack 1 |
+  |---|---|---|---|---|
+  | mature tRNA | 20.6 / 13.5 / 6.8 / 59.0 | 21.0 / 14.0 / 5.9 / 59.1 | 37.3 / 22.0 / 6.7 / 33.9 | 38.3 / 23.2 / **3.3** / 35.1 |
+  | ncRNA | 39.7 / 4.7 / 16.3 / 39.3 | 43.1 / 5.1 / 12.5 / 39.2 | 60.7 / 6.0 / 18.2 / 15.1 | **70.0** / 7.9 / **4.7** / 17.4 |
+  | 45S mature | 48.7 / 0.0 / 5.8 / 44.8 | 49.5 / 0.1 / 5.2 / 44.8 | 79.5 / 0.0 / 3.5 / 15.6 | 81.3 / 0.0 / 2.1 / 16.5 |
+  | 45S spacer | 48.7 / 0.0 / 7.8 / 43.5 | 49.7 / 0.0 / 6.8 / 43.5 | 80.3 / 0.0 / 5.8 / 13.9 | 82.1 / 0.0 / 2.7 / 15.2 |
+
+  mRNA and pre-tRNA (leader / trailer) reads are identical with and without slack (correct 70.5 %,
+  54.1 / 54.3 % with conv.-aware + budget), so in the simulation the slack takes nothing from genomic
+  RNAs. Reads switched: 1,145 (prefer) / 5,179 (conv.-aware + budget). "Not aligned" rises by ~1 point
+  with the budget: the contig hit has one mismatch more and can exceed the length budget. The
+  simulation has no transcribed pseudo-copies, so the risk named above must be checked on real data.
 
 ### 4.4 La/SSB with prefer_contigs
 SSB_T1, extended reference `none`, bowtie `-v 1` + `prefer_contigs` (1 h 27; alignment selection is
