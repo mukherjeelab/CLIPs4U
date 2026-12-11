@@ -680,14 +680,14 @@ wrong = all classes pooled (140k reads):
 SSB_T1, extended reference `none`, bowtie `-v 1` + `prefer_contigs` (1 h 27; alignment selection is
 single-threaded python and was the slowest part of the alignment). Read counts in clusters:
 
-| | none (2.8) | partial (2.8) | **none + prefer** | none, conv.-aware + budget (3.3) |
-|---|---|---|---|---|
-| distinct reads kept / suppressed | 2.23 M / 0.45 M | 1.81 M / 0.34 M | 2.36 M / 0.31 M (0.43 M assigned to a contig) | 3.28 M / 0.52 M |
-| clusters (filtered) | 13,810 (12,438) | 13,228 (12,114) | 13,169 (12,165) | 23,070 (20,470) |
-| tRNA reads: mature contigs / genomic genes | 4.29 M / 68.56 M | 14.59 M / 2.39 M | **19.26 M / 63.79 M** | 4.21 M / 81.18 M |
-| 5S reads: contig / genome (pseudogenes, partial copies) | – / 0.83 M | 0.46 M / 17.21 M | **2.86 M / 0.85 M** | – / 1.04 M |
-| 45S contig reads | 0.11 M | 1.42 M | 1.47 M | 0.14 M |
-| T>C per read, tRNA contigs / genomic tRNA | 0.46 / 0.75 | 0.47 / 0.62 | 0.48 / 0.77 | 0.60 / 0.86 |
+| | none (2.8) | partial (2.8) | **none + prefer** | none, conv.-aware + budget (3.3) | **none, conv.-aware + budget + prefer** |
+|---|---|---|---|---|---|
+| distinct reads kept / suppressed | 2.23 M / 0.45 M | 1.81 M / 0.34 M | 2.36 M / 0.31 M (0.43 M assigned to a contig) | 3.28 M / 0.52 M | 3.62 M / 0.20 M (0.82 M assigned to a contig) |
+| clusters (filtered) | 13,810 (12,438) | 13,228 (12,114) | 13,169 (12,165) | 23,070 (20,470) | 24,205 (21,644) |
+| tRNA reads: mature contigs / genomic genes | 4.29 M / 68.56 M | 14.59 M / 2.39 M | **19.26 M / 63.79 M** | 4.21 M / 81.18 M | **19.21 M / 75.82 M** |
+| 5S reads: contig / genome (pseudogenes, partial copies) | – / 0.83 M | 0.46 M / 17.21 M | **2.86 M / 0.85 M** | – / 1.04 M | **2.72 M / 1.22 M** |
+| 45S contig reads | 0.11 M | 1.42 M | 1.47 M | 0.14 M | 1.32 M |
+| T>C per read, tRNA contigs / genomic tRNA | 0.46 / 0.75 | 0.47 / 0.62 | 0.48 / 0.77 | 0.60 / 0.86 | 0.60 / 0.88 |
 
 * prefer_contigs gives the contigs more reads than masking (tRNA 19.3 vs 14.6 M, 45S equal) **and**
   keeps 93 % of the genomic tRNA (pre-tRNA) reads of `none`.
@@ -697,8 +697,17 @@ single-threaded python and was the slowest part of the alignment). Read counts i
 * mRNA level: pc genes 3,042 (2,787 shared with `none` / 255 new / 264 lost); bowtie `-m 10` vs the
   selection step choose different random copies for the 0.85 M multimapping reads, which probably
   explains most of the turnover (not verified).
-* Combined with conversion-aware alignment + budget this is the candidate default for Phase 4.5; that
-  combination and bowtie2 / HISAT-3N on the extended reference are still to be run.
+* **Candidate default (conv.-aware + budget + prefer_contigs, last column)**: the effects add up.
+  Contigs get as many reads as with prefer_contigs alone (tRNA 19.2 M, 5S 2.7 M, 45S 1.3 M), genomic
+  tRNA keeps 93 % of the conv.-aware run, and clusters (24,205), pc genes (4,758: 2,819 shared with
+  `none` / 1,939 new / 232 lost) and UTR clusters (1,662) go slightly above conv.-aware + budget alone
+  (23,070 / 4,573 / 1,640). Reads suppressed as multimappers drop from 0.52 to 0.20 M, because a tie
+  between a contig and its genomic copies is no longer a multimapper. Selection log: 1.21 M reads
+  rejected by the length budget, 1.48 M by mismatches, no soft clips or indels.
+* Run time 3 h 33 (max RSS 15 GB). The run started before the selection speed-up (aecbd4e), so
+  `-k 101` alignments (154 M rejected) went through single-threaded selection; with the current code
+  the selection step should be roughly 5x faster.
+* bowtie2 / HISAT-3N on the extended reference are still to be run.
 
 ## 7. Known limitations / next steps
 
