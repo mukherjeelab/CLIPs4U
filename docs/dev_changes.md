@@ -693,6 +693,51 @@ wrong = all classes pooled (140k reads):
   with the budget: the contig hit has one mismatch more and can exceed the length budget. The
   simulation has no transcribed pseudo-copies, so the risk named above must be checked on real data.
 
+### 4.3b Other aligners on simulated reads (bowtie2, HISAT-3N, STAR)
+Extended indexes for `ext_all_none` (built once, 14 cores; `/DATA/CLIPs4U_runs/ext_indexes`):
+
+| index | time | peak RAM | size |
+|---|---|---|---|
+| bowtie (existing) | 48 min | – | 3.0 GB |
+| bowtie2 | 1 h 28 | 7.4 GB | 3.9 GB |
+| HISAT-3N (T>C) | 1 h 33 | 6.4 GB | 8.5 GB |
+| STAR (`--sjdbOverhang 100`, needs `--limitGenomeGenerateRAM 45000000000`) | 1 h 03 | 39.5 GB | 29 GB |
+| STAR genome only (same parameters) | 57 min | 39.8 GB | 29 GB |
+
+Same 100k simulated reads as 4.3 (`/DATA/CLIPs4U_runs/smallrna_sim/eval_aligners.tsv`), % of class:
+contig-derived classes = reads on the source contig (+ other contig for mature tRNA) / wrong; genome-derived =
+correct / wrong. No read was rejected for soft clips in any run (STAR runs EndToEnd).
+
+| run | mature tRNA: contig+other / wrong | ncRNA | 45S mature | mRNA: correct / wrong | pre-tRNA leader |
+|---|---|---|---|---|---|
+| genome, bowtie -v1 | – (copy 10.4) / 10.6 | – (copy 21.4) / 18.0 | – (copy 42.2) / 6.4 | 40.0 / 11.0 | 28.0 / 6.3 |
+| genome, bowtie2 | – (copy 10.2) / 9.0 | – (copy 21.0) / 12.6 | – (copy 42.2) / 4.3 | 39.0 / 7.8 | 27.7 / 5.3 |
+| genome, HISAT-3N + budget | – (copy 14.2) / 7.4 | – (copy 26.4) / 11.1 | – (copy 54.4) / 0.6 | 49.8 / 3.3 | 35.2 / 1.5 |
+| genome, STAR | – (copy 9.3) / 9.8 | – (copy 19.5) / 18.9 | – (copy 38.7) / 6.9 | 34.6 / 11.1 | 25.1 / 5.7 |
+| genome, STAR 2 mm | – (copy 14.8) / 18.2 | – (copy 25.5) / 27.0 | – (copy 52.0) / 11.5 | 44.5 / 17.0 | 37.8 / 10.6 |
+| none, bowtie2 (random) | 17.5 / 6.8 | 12.1 / 12.0 | 4.4 / 4.3 | 39.0 / 7.9 | 27.8 / 5.2 |
+| none, bowtie2 + prefer | 33.9 / 6.2 | 42.0 / 14.5 | 48.3 / 5.0 | 39.5 / 9.2 | 27.7 / 5.7 |
+| none, HISAT-3N + prefer | 36.5 / 9.4 | 45.8 / 18.5 | 57.7 / 3.8 | 52.0 / 8.2 | 36.6 / 5.4 |
+| none, HISAT-3N + budget + prefer | 34.9 / 4.1 | 44.4 / 13.2 | 55.5 / 0.8 | 50.2 / 3.7 | 35.1 / 1.5 |
+| none, STAR | 16.5 / 8.1 | 11.0 / 18.7 | 4.0 / 6.9 | 34.7 / 11.1 | 24.8 / 5.7 |
+| none, bowtie + prefer (4.3) | 34.1 / 6.8 | 44.4 / 16.3 | 48.7 / 5.8 | 39.9 / 11.1 | 27.8 / 6.3 |
+| none, bowtie conv.-aware + budget + prefer (4.3) | **59.3** / 6.7 | **66.7** / 18.2 | **79.5** / 3.5 | **70.5** / 8.7 | **54.1** / 4.4 |
+| ... + `contig_mismatch_slack: 1` | **61.5** / **3.3** | **77.9** / **4.7** | **81.3** / 2.1 | **70.5** / 8.7 | **54.1** / 4.4 |
+
+* **bowtie2** (end-to-end, `--score-min` = 1 mismatch) behaves like bowtie `-v 1` (same recall, slightly fewer
+  wrong reads) and gains nothing for small RNAs; it takes longer to index and align. prefer_contigs works with
+  it as with bowtie.
+* **HISAT-3N + budget** is the most precise aligner: wrong rates of 0.8–4 % for every class (mRNA 3.7 % vs
+  8.7 % with conv.-aware bowtie), but it aligns fewer reads (mRNA 50 vs 70 % correct; pre-tRNA 35 vs 54 %),
+  consistent with 3.3 (short reads with conversions are three-letter multimappers).
+* **STAR** is the weakest: lowest recall at 1 mismatch, highest wrong rates at 2 mismatches, and it reports one
+  hit per read, so contig preference is not possible (contigs get only 4–17 % on `none`). Not recommended
+  for small-RNA / PAR-CLIP reads; it remains available for compatibility.
+* Highest recall stays with **bowtie conv.-aware + budget + prefer_contigs**, and `contig_mismatch_slack: 1`
+  brings its small-RNA wrong rates down to the level of HISAT-3N without costing genomic RNAs. The remaining
+  gap is mRNA precision (8.7 vs 3.7 % wrong); a bowtie / HISAT-3N hybrid (3.3 outlook) is not pursued for the
+  default.
+
 ### 4.4 La/SSB with prefer_contigs
 SSB_T1, extended reference `none`, bowtie `-v 1` + `prefer_contigs` (1 h 27; alignment selection is
 single-threaded python and was the slowest part of the alignment). Read counts in clusters:
