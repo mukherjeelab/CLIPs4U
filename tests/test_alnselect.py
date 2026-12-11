@@ -232,6 +232,11 @@ def test_prefer_contigs_slack():
     trunc = [seg(pos=100)] + [seg(seq=mm, md="4A15", pos=200 + 5 * i) for i in range(99)] + \
         [seg(seq=mm, md="4A15", ref="ext_tRNA-X", pos=5)]
     assert select(trunc, Policy(**pol, prefer_slack=1), Counter()).reference_name == "c1"
+    # length budget "15:0,21:1": a 20 nt read may have no mismatch -
+    # the 1-mismatch contig hit would exceed the budget -> the read stays on its exact genomic hit
+    st = Counter()
+    keep = select(hits, Policy(**pol, prefer_slack=1, length_budget=((15, 0), (21, 1))), st)
+    assert keep is not None and keep.reference_name == "c1" and st["assigned_to_contig_slack"] == 0
 
 
 def test_text_record_matches_pysam():

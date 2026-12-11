@@ -275,8 +275,14 @@ def select(group, policy: Policy, stats: Counter):
         if not preferred and policy.prefer_slack:
             near = [(k, r) for k, r in valid if sum(k) <= sum(best) + policy.prefer_slack
                     and r.reference_name.startswith(policy.prefer_prefix)]
+            cbest = min(k for k, _ in near) if near else None
             if near:
-                cbest = min(k for k, _ in near)
+                # the contig hit must also pass the length budget, else the read would be dropped instead of
+                # staying on its exact genomic hit
+                allowed = budget_for(near[0][1].query_alignment_length, policy.length_budget)
+                if allowed is not None and sum(cbest) > allowed:
+                    near = []
+            if near:
                 # all hits of the contig stratum must be listed (then the genomic best stratum is too);
                 # checked on the raw hit list: completeness of the genomic stratum does not imply it
                 full = bool(policy.report_limit) and len(mapped) >= policy.report_limit
