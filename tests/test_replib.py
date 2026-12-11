@@ -126,7 +126,7 @@ def _cfg(defaults, repo_dir, **kw):
 
 @pytest.mark.parametrize("organism,taxon,acc", [("hs", 9606, "NR_046235.3"), ("mm", 10090, "NR_046233.2")])
 def test_resolve_rep_sources_defaults(defaults, repo_dir, organism, taxon, acc):
-    src = resolve_rep_library_sources(_cfg(defaults, repo_dir, organism=organism))
+    src = resolve_rep_library_sources(_cfg(defaults, repo_dir, organism=organism, extended_reference=False))
     assert src["dfam"] == {"taxon": taxon}
     assert src["rrna45s"].endswith(f"id={acc}&rettype=fasta&retmode=text")
     assert src["gene_types"] == "rRNA,rRNA_pseudogene"
@@ -134,7 +134,7 @@ def test_resolve_rep_sources_defaults(defaults, repo_dir, organism, taxon, acc):
 
 def test_resolve_rep_sources_overrides(defaults, repo_dir):
     src = resolve_rep_library_sources(_cfg(defaults, repo_dir, dfam_source="/x/lib.fa", rrna45s_source="none",
-                                           rep_library_gene_types="none"))
+                                           rep_library_gene_types="none", extended_reference=False))
     assert src == {"dfam": {"source": "/x/lib.fa"}, "rrna45s": None, "gene_types": "", "exclude_contig_rnas": False}
 
 
@@ -165,4 +165,6 @@ def test_rep_sources_follow_extended_reference(defaults, repo_dir, tmp_path):
     assert ref["rep_idx"].endswith("GRCh38_gencode_50/rep_index_no_contig_rnas")
     cfg = _cfg(defaults, repo_dir, extended_reference=True, rep_library_exclude_contig_rnas=False)
     assert not resolve_rep_library_sources(cfg)["exclude_contig_rnas"]
-    assert not resolve_rep_library_sources(_cfg(defaults, repo_dir))["exclude_contig_rnas"]
+    assert not resolve_rep_library_sources(_cfg(defaults, repo_dir, extended_reference=False))["exclude_contig_rnas"]
+    # default (Phase 4.5): extended reference on for the built-in genomes -> contig RNAs excluded
+    assert resolve_rep_library_sources(_cfg(defaults, repo_dir))["exclude_contig_rnas"]

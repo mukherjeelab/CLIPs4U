@@ -8,8 +8,40 @@ from clips4u.aligners import (bowtie2_params, bowtie_params, hisat3n_params, ngm
 from clips4u.config import ConfigError, merge_config, normalize_config
 
 
+#: the pre-Phase-4.5 defaults: plain bowtie -v 1 -m 10 on the genome (most tests check option translation)
+LEGACY = {"extended_reference": False, "conversion_aware": False}
+
+
 def cfg(defaults, repo_dir, **kw):
-    return normalize_config(merge_config(defaults, {"three_prime_adapter": "A", **kw}), repo_dir)
+    return normalize_config(merge_config(defaults, {"three_prime_adapter": "A", **LEGACY, **kw}), repo_dir)
+
+
+def test_phase45_defaults(defaults, repo_dir):
+    """Shipped defaults: extended reference, conversion-aware bowtie + length budget, contig preference + slack."""
+    c = normalize_config(merge_config(defaults, {"three_prime_adapter": "A"}), repo_dir)
+    assert c["extended_reference"] and c["genomic_copy_masking"] == "none"
+    assert c["conversion_aware"] and c["multimapper_assignment"] == "prefer_contigs"
+    assert c["mismatch_length_budget"] == "15:0,20:2,26:3" and c["contig_mismatch_slack"] == 0
+    p = bowtie_params(c).split()
+    assert p[p.index("-v") + 1] == "3" and p[p.index("-k") + 1] == "101" and "--best" in p and "-m" not in p
+    sel = select_args(c)
+    for opt in ("--conversion 'T>C'", "--max-conversions 2", "--length-budget 15:0,20:2,26:3",
+                "--prefer-prefix ext_", "--soft-clips reject"):
+        assert opt in sel
+    assert "--prefer-slack" not in sel  # opt-in (cost ZFP36 pc genes)
+    # STAR: no contig preference / conversion-aware alignment (not available), budget off, no config error
+    star = normalize_config(merge_config(defaults, {"three_prime_adapter": "A", "aligner": "star"}), repo_dir)
+    assert not star["conversion_aware"] and star["multimapper_assignment"] == "random"
+    assert star["contig_mismatch_slack"] == 0 and star["mismatch_length_budget"] == ""
+    # HISAT-3N is always conversion-aware: budget on by default; "off" disables it
+    h3n = normalize_config(merge_config(defaults, {"three_prime_adapter": "A", "aligner": "hisat3n"}), repo_dir)
+    assert h3n["mismatch_length_budget"] == "15:0,20:2,26:3"
+    off = normalize_config(merge_config(defaults, {"three_prime_adapter": "A", "mismatch_length_budget": "off"}),
+                           repo_dir)
+    assert off["mismatch_length_budget"] == ""
+    # genome only: random assignment, no slack
+    g = normalize_config(merge_config(defaults, {"three_prime_adapter": "A", "extended_reference": False}), repo_dir)
+    assert g["multimapper_assignment"] == "random" and g["contig_mismatch_slack"] == 0 and g["conversion_aware"]
 
 
 def test_set_and_read_options():
@@ -146,7 +178,8 @@ def test_prefer_contigs(defaults, repo_dir):
     assert "--conversion" not in sel
     b2 = cfg(defaults, repo_dir, aligner="bowtie2", extended_reference=True, multimapper_assignment="prefer_contigs")
     assert "-k 101" in bowtie2_params(b2) and "--prefer-prefix ext_" in select_args(b2)
-    assert "--prefer-prefix" not in select_args(cfg(defaults, repo_dir, extended_reference=True))
+    assert "--prefer-prefix" not in select_args(cfg(defaults, repo_dir, extended_reference=True,
+                                                    multimapper_assignment="random"))
     assert "--prefer-slack" not in sel
     slack = cfg(defaults, repo_dir, extended_reference=True, multimapper_assignment="prefer_contigs",
                 contig_mismatch_slack=1)

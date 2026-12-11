@@ -213,7 +213,7 @@ def _cfg(defaults, repo_dir, **kw):
 
 
 def test_config_and_paths(defaults, repo_dir, tmp_path):
-    cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path))
+    cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path), extended_reference=False)
     ref = resource_paths(cfg, repo_dir)
     assert not ref["extended"] and ref["ref_fasta"] == ref["genome"]
     assert ref["bowtie_index"] == f"{tmp_path}/GRCh38_gencode_50/bowtie_index"

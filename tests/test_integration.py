@@ -8,6 +8,7 @@ Run with:  pytest -m integration
 """
 
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -409,6 +410,29 @@ def test_full_workflow_with_extended_reference(tmp_path):
     motif_ids = {ln.split("\t")[3] for ln in open(os.path.join(work, "motif_enrichment", "siteA_motif_input.bed"))}
     small_ids = {r["ClusterID"] for r in annot if r["gene_type"] in ("tRNA", "tRNA_mature", "rRNA_45S")}
     assert motif_ids and not motif_ids & small_ids
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie", "bowtie-build"), reason="bioinformatics tools not on PATH")
+def test_phase45_defaults_end_to_end(tmp_path):
+    """Shipped defaults (Phase 4.5) with the small-RNA project: conversion-aware bowtie + length budget, contigs
+    preferred over genomic copies (+ slack), no soft clips reaching PARalyzer."""
+    info = make_project(str(tmp_path), samples=("siteA",), small_rna=True)
+    cfg = yaml.safe_load(open(info["config"]))
+    for key in ("conversion_aware", "multimapper_assignment"):
+        cfg.pop(key)
+    yaml.safe_dump(cfg, open(info["config"], "w"))
+    res = run(info["work"], info["config"], ["stats/siteA_clusters_conv_stats.tsv"])
+    assert res.returncode == 0, res.stderr[-5000:]
+    work = info["work"]
+    st = dict(line.rstrip("\n").split("\t") for line in open(os.path.join(work, "logs", "align_select", "siteA.tsv")))
+    assert int(st["aligned"]) > 0 and int(st["rejected_soft_clip"]) == 0
+    assert int(st["assigned_to_contig"]) > 0  # 12-copy tRNA family: reads go to the contig
+    final = json.load(open(os.path.join(work, "final_config.json")))["config"]
+    assert final["conversion_aware"] and final["multimapper_assignment"] == "prefer_contigs"
+    assert final["mismatch_length_budget"] == "15:0,20:2,26:3" and final["contig_mismatch_slack"] == 0
+    bam = os.path.join(work, "PARalyzer", "siteA_PARalyzer_Utilized.bam")
+    assert _reads_on(bam, "ext_tRNA-Ala-AGC-1") > 0
+    assert all("S" not in r.cigarstring for r in pysam.AlignmentFile(bam))
 
 
 @pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie"), reason="bioinformatics tools not on PATH")

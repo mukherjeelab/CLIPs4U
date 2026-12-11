@@ -60,6 +60,8 @@ def project(tmp_path):
             "gtf": str(data / "genes.gtf"),
             "resources_dir": str(tmp_path / "resources"),
             "threads": 4,
+            # pre-Phase-4.5 aligner default (custom genome: extended_reference is off by default anyway)
+            "conversion_aware": False,
         }
         cfg.update(kw)
         path = tmp_path / "config.yaml"

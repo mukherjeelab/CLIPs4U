@@ -60,7 +60,7 @@ def _cfg(defaults, repo_dir, **kw):
 
 
 def test_resource_paths_default(defaults, repo_dir, tmp_path):
-    cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path))
+    cfg = _cfg(defaults, repo_dir, resources_dir=str(tmp_path), extended_reference=False)
     paths = resource_paths(cfg, repo_dir)
     assert genome_id(cfg) == "GRCh38_gencode_50"
     assert paths["genome"] == str(tmp_path / "GRCh38_gencode_50" / "genome.fa")

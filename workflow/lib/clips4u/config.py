@@ -23,6 +23,11 @@ ALIGNERS = {
 }
 SOFT_CLIP_POLICIES = ("reject", "hard_clip")
 MULTIMAPPER_ASSIGNMENTS = ("random", "prefer_contigs")
+#: Phase 4.5 defaults (see docs/dev_changes.md, Phase 4.5): conversion-aware alignment for bowtie, the length
+#: budget for every conversion-aware aligner, contig preference (+ slack) with the extended reference
+CONVERSION_AWARE_BY_DEFAULT = ("bowtie",)
+DEFAULT_LENGTH_BUDGET = "15:0,20:2,26:3"
+DEFAULT_CONTIG_MISMATCH_SLACK = 0  # slack 1 cost ZFP36 24 pc genes (Phase 4.5): opt-in
 CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
 MOTIF_METHODS = ("meme", "dreme", "streme")
@@ -125,6 +130,11 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
 
     for key in BOOL_KEYS:
         out[key] = to_bool(out.get(key))
+    if cfg.get("extended_reference") in EMPTY:
+        # Phase 4.5 default: on for the built-in genomes; off with a custom genome (contig sources may be missing)
+        # or user-supplied indexes (they would lack the contigs)
+        out["extended_reference"] = not (out["genome_fasta"] or out["bowtie_index_dir"] or out["bowtie2_index_dir"]
+                                         or out["star_index_dir"])
     if cfg.get("motif_exclude_small_rna") in EMPTY:
         out["motif_exclude_small_rna"] = True  # default on
     # filter library without the RNAs of the extended reference's contigs: default follows extended_reference
@@ -176,10 +186,24 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     if clip not in SOFT_CLIP_POLICIES:
         raise ConfigError(f"soft_clipping must be one of {SOFT_CLIP_POLICIES}, got {clip!r}")
     out["soft_clipping"] = clip
-    assign = (out["multimapper_assignment"] or "random").lower()
+    # Phase 4.5 defaults: empty values follow the aligner and extended_reference
+    if cfg.get("conversion_aware") in EMPTY:
+        out["conversion_aware"] = out["aligner"] in CONVERSION_AWARE_BY_DEFAULT
+    assign = (out["multimapper_assignment"] or "").lower()
+    if not assign:
+        assign = "prefer_contigs" if out["extended_reference"] and out["aligner"] != "star" else "random"
     if assign not in MULTIMAPPER_ASSIGNMENTS:
         raise ConfigError(f"multimapper_assignment must be one of {MULTIMAPPER_ASSIGNMENTS}, got {assign!r}")
     out["multimapper_assignment"] = assign
+    if out["contig_mismatch_slack"] is None:
+        out["contig_mismatch_slack"] = DEFAULT_CONTIG_MISMATCH_SLACK if assign == "prefer_contigs" else 0
+    budget_text = out["mismatch_length_budget"].strip().lower()
+    if budget_text in ("off", "none", "0"):
+        out["mismatch_length_budget"] = ""
+    elif not budget_text:
+        from clips4u.aligners import conversion_aware
+
+        out["mismatch_length_budget"] = DEFAULT_LENGTH_BUDGET if conversion_aware(out) else ""
     if out["mismatch_length_budget"]:
         from clips4u.alnselect import parse_length_budget
 

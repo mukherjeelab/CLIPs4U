@@ -246,6 +246,10 @@ def make_project(outdir: str, seed: int = 7, n_sites: int = 6, reads_per_site: i
         "threads": 2,
         "paralyzer_memory": "1G",
         "cutadapt_params1": "-m 18 -M 40",
+        # pre-Phase-4.5 aligner settings (plain bowtie -v 1 -m 10); the tests of each feature were written
+        # against them - test_integration.py::test_phase45_defaults_end_to_end runs the shipped defaults
+        "conversion_aware": False,
+        "multimapper_assignment": "random",
     }
     if annotation_sources:
         config.update(write_annotation_sources(data, sites, small.get("trnas", ())))
