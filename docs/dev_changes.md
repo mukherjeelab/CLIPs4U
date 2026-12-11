@@ -797,7 +797,7 @@ ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same se
   strata complete (likely the main source of the extra 150 genes; not verified). No soft-clipped reads.
 * **MEME is now the slowest step**: on conv.-aware runs (5–5.5k filtered clusters, 2–3x the default) it takes
   2–4 h single-threaded, longer than the alignment. To do for Phase 5: cap the MEME input (e.g. top N clusters
-  by read count) or use STREME (`motif_method`).
+  by read count) or use STREME (`motif_enrichment_method: streme`).
 
 ## 7. Known limitations / next steps
 
