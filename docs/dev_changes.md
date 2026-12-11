@@ -606,8 +606,8 @@ filtered = conversion specificity > 0.6; adapter = clusters containing the RA5 5
 | adapter clusters | 0 | 1 (17 reads) |
 | top motifs | Alu 7.5e-217 / 1.0e-190 / 1.7e-168 | Alu 1.2e-222 / 4.4e-190 / 3.3e-189 |
 
-* +47 % distinct reads and +67 % clusters; the extra reads are mostly pre-tRNA reads with 2 T>C at
-  genomic tRNA genes (+12.6 M), as expected for a heavily cross-linked Pol III target. Motifs unchanged.
+* +47 % distinct reads and +67 % clusters; the largest gain is at genomic tRNA genes, where 2.8 showed reads are mostly pre-tRNAs
+  (+12.6 M; leader/trailer split not recomputed). Motifs unchanged.
 * Mature tRNA contigs gain conversions per read (0.46 → 0.60) but no reads. Part of this is probably
   modification-driven mismatches now accepted as conversions (the 2.8 conversion mask removed 27 % of the
   contig T>C events). **Combine conversion-aware alignment with `mask_conversions` for tRNA/rRNA work.**
