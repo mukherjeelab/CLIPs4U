@@ -33,6 +33,13 @@ APPROACHES = {
     "bowtie_v2_prefer": {"aligner": "bowtie", "max_mismatches": 2, "extended_reference": True,
                          "multimapper_assignment": "prefer_contigs"},
     "bowtie_conv_budget": {"aligner": "bowtie", "conversion_aware": True, "mismatch_length_budget": "15:0,20:2,26:3"},
+    "bowtie2_prefer": {"aligner": "bowtie2", "extended_reference": True, "multimapper_assignment": "prefer_contigs"},
+    "hisat3n_budget": {"aligner": "hisat3n", "mismatch_length_budget": "15:0,20:2,26:3"},
+    "hisat3n_prefer": {"aligner": "hisat3n", "extended_reference": True, "multimapper_assignment": "prefer_contigs"},
+    "hisat3n_budget_prefer": {"aligner": "hisat3n", "mismatch_length_budget": "15:0,20:2,26:3",
+                              "extended_reference": True, "multimapper_assignment": "prefer_contigs"},
+    "star": {"aligner": "star", "max_mismatches": 1, "max_multimappers": 10, "allow_indels": False},
+    "star_v2": {"aligner": "star", "max_mismatches": 2, "max_multimappers": 10, "allow_indels": False},
     "bowtie_conv_budget_prefer": {"aligner": "bowtie", "conversion_aware": True,
                                   "mismatch_length_budget": "15:0,20:2,26:3", "extended_reference": True,
                                   "multimapper_assignment": "prefer_contigs"},
@@ -42,7 +49,8 @@ SELECT = os.path.join(REPO, "workflow", "scripts", "select_alignments.py")
 
 def command(name, cfg, reads, ref_dir, outdir, threads):
     out = os.path.join(outdir, name)
-    sel = f"python {SELECT} {al.select_args(cfg)} --stats {out}.stats.tsv > {out}.sam 2> {out}.select.log"
+    sel = (f"python {SELECT} {al.select_args(cfg)} --threads {max(1, threads // 2)} --stats {out}.stats.tsv "
+           f"> {out}.sam 2> {out}.select.log")
     timed = f"/usr/bin/time -v -o {out}.time"
     a = cfg["aligner"]
     fasta = os.path.join(ref_dir, "genome.fa")
@@ -63,6 +71,12 @@ def command(name, cfg, reads, ref_dir, outdir, threads):
         sel = sel.replace(f"{SELECT} ", f"{SELECT} --input {raw} ")
         return (f"{timed} ngm {al.ngm_params(cfg)} -t {threads} --no-progress -r {fasta} -q {reads} -o {raw} "
                 f"> {out}.err 2>&1 && {sel} && rm -f {raw}")
+    if a == "star":
+        idx = os.path.join(ref_dir, "star_index")
+        prefix = f"{out}.star."
+        return (f"{timed} STAR {al.star_params(cfg)} --runThreadN {threads} --genomeDir {idx} "
+                f"--outFileNamePrefix {prefix} --readFilesIn {reads} > {out}.err 2>&1 && "
+                f"samtools view -h {prefix}Aligned.out.bam | {sel} && rm -f {prefix}Aligned.out.bam")
     raise ValueError(a)
 
 
