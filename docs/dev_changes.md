@@ -592,6 +592,28 @@ filtered = conversion specificity > 0.6; adapter = clusters containing the RA5 5
 * Default unchanged (bowtie `-v 1 -m 10`); all approaches remain opt-in. Candidate default for Phase 4:
   (a) + budget, or the bowtie / HISAT-3N hybrid.
 
+**Real data: La/SSB** (SSB_T1, extended reference, masking `none`, same collapsed reads as 2.8;
+(a) + budget `15:0,20:2,26:3`, 2 h 04, peak 15.5 GB; values from the cluster tables, read-weighted):
+
+| | bowtie `-v 1 -m 10` (2.8 `none`) | (a) + budget |
+|---|---|---|
+| distinct reads kept / multimapper-suppressed / budget-rejected | 2.23 M / 0.45 M / – | 3.28 M / 0.52 M / 1.15 M |
+| clusters (filtered) | 13,810 (12,438) | 23,070 (20,470) |
+| pc genes (shared / new / lost) | 3,051 | 4,573 (2,819 / 1,754 / 232) |
+| tRNA reads in clusters: genomic genes / mature contigs | 68.6 M / 4.29 M | 81.2 M / 4.21 M |
+| T>C per read: genomic tRNA / tRNA contigs / protein-coding | 0.75 / 0.46 / 0.26 | 0.86 / 0.60 / 0.43 |
+| 5S reads in clusters (genome) | 0.83 M | 1.05 M |
+| adapter clusters | 0 | 1 (17 reads) |
+| top motifs | Alu 7.5e-217 / 1.0e-190 / 1.7e-168 | Alu 1.2e-222 / 4.4e-190 / 3.3e-189 |
+
+* +47 % distinct reads and +67 % clusters; the extra reads are mostly pre-tRNA reads with 2 T>C at
+  genomic tRNA genes (+12.6 M), as expected for a heavily cross-linked Pol III target. Motifs unchanged.
+* Mature tRNA contigs gain conversions per read (0.46 → 0.60) but no reads. Part of this is probably
+  modification-driven mismatches now accepted as conversions (the 2.8 conversion mask removed 27 % of the
+  contig T>C events). **Combine conversion-aware alignment with `mask_conversions` for tRNA/rRNA work.**
+* 232 pc genes lost (7.6 %), more than on ZFP36. Reads that the default kept with 1 mismatch can now lose
+  to a better T>C-only locus or fall to the budget.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
