@@ -84,8 +84,10 @@ to unannotated tRNAs by homology and flagged as inferred; one transcribed 45S un
 2. ☑ Small-RNA read simulator with ground truth (`benchmark/smallrna/`): mature tRNA (incl. CCA),
    pre-tRNA leader / trailer, 45S mature / spacer, other contig RNAs, mRNA background; 0-2 T>C,
    0-1 other mismatch, 0-1 modification-like mismatch at known RT-signature sites.
-3. ◐ Grid on simulated reads: {genome, + contigs none / partial / full, none + prefer_contigs} ×
-   {bowtie -v1, -v2, conversion-aware + budget}; bowtie2 / HISAT-3N / STAR need extended indexes (later).
+3. ☑ Grid on simulated reads (bowtie part): {genome, + contigs none / partial / full, none + prefer_contigs} ×
+   {bowtie -v1, -v2, conversion-aware + budget}. Result: prefer_contigs ≥ masking for contig RNAs and
+   keeps pre-tRNAs (54 % vs 0 %); conversion-aware + budget best for all classes. bowtie2 / HISAT-3N /
+   STAR need extended indexes (open).
 4. ☐ Real data: La/SSB (none + prefer_contigs) and ZFP36 as mRNA control.
 5. ☐ Default strategy + documented alternatives.
 

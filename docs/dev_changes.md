@@ -614,6 +614,64 @@ filtered = conversion specificity > 0.6; adapter = clusters containing the RA5 5
 * 232 pc genes lost (7.6 %), more than on ZFP36. Reads that the default kept with 1 mismatch can now lose
   to a better T>C-only locus or fall to the budget.
 
+## Phase 4 – Reference / aligner experiment
+
+### 4.1 Contig-preferring multimapper assignment
+`multimapper_assignment: prefer_contigs` (requires `extended_reference`; not STAR): when the best stratum
+of a read contains alignments to `ext_` contigs, only those are kept - the genomic copies neither count
+as multimappers nor receive the read. Reads matching only a genomic locus (pre-tRNAs with leader /
+trailer) stay there; reads whose best hit is genomic (fewer mismatches) are not pulled to a contig.
+bowtie switches to `-v N --best -k 101` + selection step (tRNA genes have up to ~30 identical copies;
+the contig hit must be in the list). A full best-first list still assigns to a listed contig hit when no
+unlisted hit can be better (`no_better_unlisted`: t_max >= o*+c* and, for o* > 0, t_max > o*-1+K);
+aligners without best-first order (bowtie2, HISAT-3N) keep suppressing full lists. Count in the
+selection stats: `assigned_to_contig`.
+
+### 4.2 Small-RNA simulator
+`benchmark/smallrna/simulate_smallrna.py`: 20,000 reads per class, lengths as collapsed La/SSB reads
+(15–40 nt), sense, end-to-end: mature tRNA (contigs incl. CCA; 5' / 3' / internal fragments, nuclear +
+mt), pre-tRNA (genomic tRNA genes; >= 3 nt of 15-nt leader or of the trailer up to the first T4
+terminator), 45S (mature 18S / 5.8S / 28S vs spacer), other contig RNAs (5S, snRNAs, 7SL, 7SK, Y,
+vault, RPPH1, RMRP), mRNA background. Balanced 0–2 T>C × 0–1 other mismatch × 0–1 modification-like
+mismatch (tRNA classes; at m1A / m1G / m2,2G / m3C / I / m1I / acp3U / m3U sites from
+`modification_sites.bed`; I -> G, else random). All reads verified against their truth sequence.
+`evaluate_smallrna.py`: contig-derived reads -> contig / genomic copy of the source contig
+(`genomic_copies.bed`) / other contig / identical sequence elsewhere / wrong; genome-derived reads ->
+correct / contig / equivalent / wrong.
+
+### 4.3 Grid on simulated reads (bowtie)
+`/DATA/CLIPs4U_runs/smallrna_sim`; % of reads of each class (rest: not aligned, equivalent);
+wrong = all classes pooled (140k reads):
+
+| reference / approach | tRNA contig / copy / other contig | pre-tRNA leader / trailer correct | ncRNA contig / copy | 45S mature contig / copy | 45S spacer contig / identical elsewhere | mRNA correct | wrong |
+|---|---|---|---|---|---|---|---|
+| genome, bowtie -v1 | 0 / 10 / 0 | 28 / 27 | 0 / 21 | 0 / 42 | 0 / 44 | 40 | 10.4 % |
+| genome, bowtie -v2 | 0 / 20 / 0 | 52 / 52 | 0 / 33 | 0 / 66 | 0 / 66 | 62 | 16.2 % |
+| genome, conv.-aware + budget | 0 / 20 / 0 | 54 / 55 | 0 / 37 | 0 / 73 | 0 / 76 | 70 | 9.3 % |
+| none, bowtie -v1 | 13 / 5 / 6 | 28 / 27 | 13 / 10 | 5 / 35 | 5 / 38 | 40 | 9.8 % |
+| none, conv.-aware + budget | 23 / 9 / 10 | 54 / 54 | 20 / 20 | 8 / 61 | 10 / 66 | 70 | 8.1 % |
+| **none + prefer, bowtie -v1** | 21 / 0 / 14 | 28 / 27 | 40 / 0 | 49 / 1 | 49 / 0 | 40 | 9.2 % |
+| none + prefer, bowtie -v2 | 38 / 0 / 26 | 51 / 52 | 60 / 0 | 78 / 1 | 76 / 0 | 62 | 12.8 % |
+| **none + prefer, conv.-aware + budget** | 37 / 0 / 22 | 54 / 54 | 61 / 0 | 80 / 1 | 80 / 0 | 71 | 8.4 % |
+| partial, bowtie -v1 | 18 / 0 / 11 | 0 / 0 | 22 / 0 | 45 / 0 | 6 / 38 | 40 | 10.1 % |
+| partial, conv.-aware + budget | 34 / 0 / 20 | 0 / 1 | 38 / 0 | 79 / 0 | 12 / 65 | 70 | 8.7 % |
+| full (= partial for all classes) | | | | | | | |
+
+* **prefer_contigs replaces masking.** It puts contig-derived reads on the contigs at least as well as
+  copy masking (mature tRNA 37 vs 34 %, 45S mature 80 vs 79 %) and much better where masking only covers
+  identical copies (ncRNA 61 vs 38 %: functional copies that differ slightly from the contig and
+  pseudogenes stay unmasked; 45S spacer 80 vs 12 %: rDNA fragments outside `genomic_copies.bed`) - while
+  pre-tRNA reads keep their genomic locus (54 % correct vs 0–1 % with masking, where 80–94 % become
+  unaligned). mRNA background and the overall wrong rate are unchanged.
+* **Other contig** for mature tRNA reads (14–26 %) is a related tRNA: 99 % same amino acid, 80 % same
+  anticodon (isodecoders differ by few nt; a read with a mismatch can match a sibling better). Fine for
+  isotype / anticodon-level summaries, not for isodecoder resolution.
+* **Conversion-aware + budget** is the best aligner setting for every class: recall of -v2 with the
+  wrong rate of -v1 (mRNA 70 % correct / 7.7 % wrong vs -v1 40 / 11.0, -v2 62 / 15.6).
+* `full` masking adds nothing over `partial` for these classes (flank / intron masking matters only for
+  reads that would otherwise land in the flanks).
+* ncRNA reads are wrong in ~17 % in every setting (most likely 1-mismatch pseudogenes; not analysed yet).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
