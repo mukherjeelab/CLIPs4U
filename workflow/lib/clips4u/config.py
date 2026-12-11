@@ -159,7 +159,8 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     out["aligner"] = ALIGNERS[aligner]
 
     # common alignment settings (empty: keep the aligner's own parameters, see clips4u.aligners)
-    for key, low in (("max_mismatches", 0), ("max_multimappers", 1), ("max_conversions", 0)):
+    for key, low in (("max_mismatches", 0), ("max_multimappers", 1), ("max_conversions", 0),
+                     ("contig_mismatch_slack", 0)):
         value = cfg.get(key)
         if value in EMPTY:
             out[key] = None

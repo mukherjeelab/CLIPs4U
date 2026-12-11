@@ -94,6 +94,9 @@ def main(argv=None) -> int:
     ap.add_argument("--prefer-prefix", default=None,
                     help="among the best alignments keep only those on references with this name prefix, if any "
                          "(extended-reference contigs: ext_)")
+    ap.add_argument("--prefer-slack", type=int, default=0,
+                    help="with --prefer-prefix: a preferred hit with up to this many more mismatches than the best "
+                         "hits still wins")
     args = ap.parse_args(argv)
 
     policy = Policy(max_mismatches=args.max_mismatches, max_multimappers=args.max_multimappers,
@@ -101,7 +104,7 @@ def main(argv=None) -> int:
                     min_aligned_length=args.min_aligned_length, conversion=args.conversion,
                     max_conversions=args.max_conversions, report_limit=args.report_limit,
                     best_first=args.best_first, length_budget=parse_length_budget(args.length_budget),
-                    prefer_prefix=args.prefer_prefix)
+                    prefer_prefix=args.prefer_prefix, prefer_slack=args.prefer_slack)
     inp = sys.stdin if args.input == "-" else open(args.input)
     out = sys.stdout if args.output == "-" else open(args.output, "w")
     header = []

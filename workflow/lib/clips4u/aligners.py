@@ -283,6 +283,8 @@ def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
         args += f" --conversion '{cfg['CONVERSION']}' --max-conversions {s['max_conversions']}"
     if prefer_contigs(cfg):
         args += f" --prefer-prefix {CONTIG_PREFIX}"
+        if cfg.get("contig_mismatch_slack"):
+            args += f" --prefer-slack {int(cfg['contig_mismatch_slack'])}"
     return args + (" --allow-indels" if s["allow_indels"] else "")
 
 
@@ -317,6 +319,8 @@ def check(cfg: Mapping[str, Any]) -> list:
         errors.append("multimapper_assignment: prefer_contigs needs extended_reference: True")
     if prefer_contigs(cfg) and aligner == "star":
         errors.append("multimapper_assignment: prefer_contigs is not available for STAR (reports one hit per read)")
+    if cfg.get("contig_mismatch_slack") and not prefer_contigs(cfg):
+        errors.append("contig_mismatch_slack needs multimapper_assignment: prefer_contigs")
     if aligner == "ngm" and cfg.get("CONVERSION", "T>C") != "T>C":
         errors.append("NextGenMap SLAM-seq scoring supports only T>C conversions")
     if aligner == "bowtie" and conversion_aware(cfg):

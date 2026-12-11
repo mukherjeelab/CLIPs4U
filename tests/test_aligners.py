@@ -147,12 +147,18 @@ def test_prefer_contigs(defaults, repo_dir):
     b2 = cfg(defaults, repo_dir, aligner="bowtie2", extended_reference=True, multimapper_assignment="prefer_contigs")
     assert "-k 101" in bowtie2_params(b2) and "--prefer-prefix ext_" in select_args(b2)
     assert "--prefer-prefix" not in select_args(cfg(defaults, repo_dir, extended_reference=True))
+    assert "--prefer-slack" not in sel
+    slack = cfg(defaults, repo_dir, extended_reference=True, multimapper_assignment="prefer_contigs",
+                contig_mismatch_slack=1)
+    assert "--prefer-slack 1" in select_args(slack)
 
 
 @pytest.mark.parametrize("kw,msg", [
     ({"multimapper_assignment": "prefer_contigs"}, "needs extended_reference"),
     ({"multimapper_assignment": "prefer_contigs", "extended_reference": True, "aligner": "star"}, "not available for STAR"),
     ({"multimapper_assignment": "contigs"}, "multimapper_assignment must be one of"),
+    ({"contig_mismatch_slack": 1}, "contig_mismatch_slack needs multimapper_assignment"),
+    ({"contig_mismatch_slack": -1}, "contig_mismatch_slack must be >= 0"),
 ])
 def test_prefer_contigs_invalid(defaults, repo_dir, kw, msg):
     with pytest.raises(ConfigError, match=msg):

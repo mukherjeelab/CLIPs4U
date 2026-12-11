@@ -62,6 +62,9 @@ class Policy:
     length_budget: tuple = ()
     #: reference-name prefix of preferred sequences (extended-reference contigs); None: no preference
     prefer_prefix: str | None = None
+    #: with prefer_prefix: a contig hit with up to this many more mismatches (incl. conversions) than the
+    #: best genomic hits still wins (reads of ncRNAs / tRNAs that tie with a 1-mismatch pseudo-copy)
+    prefer_slack: int = 0
 
     def __post_init__(self):
         if self.soft_clips not in SOFT_CLIP_POLICIES:
@@ -269,6 +272,19 @@ def select(group, policy: Policy, stats: Counter):
         truncated = False
     if policy.prefer_prefix:
         preferred = [r for r in tied if r.reference_name.startswith(policy.prefer_prefix)]
+        if not preferred and policy.prefer_slack:
+            near = [(k, r) for k, r in valid if sum(k) <= sum(best) + policy.prefer_slack
+                    and r.reference_name.startswith(policy.prefer_prefix)]
+            if near:
+                cbest = min(k for k, _ in near)
+                # all hits of the contig stratum must be listed (then the genomic best stratum is too);
+                # checked on the raw hit list: completeness of the genomic stratum does not imply it
+                full = bool(policy.report_limit) and len(mapped) >= policy.report_limit
+                if not full or (policy.best_first and (t_max if t_max is not None else _t_max(mapped))
+                                > sum(cbest)):
+                    best, truncated = cbest, False
+                    tied = preferred = [r for k, r in near if k == cbest]
+                    stats["assigned_to_contig_slack"] += 1
         if preferred:
             if len(preferred) < len(tied):
                 stats["assigned_to_contig"] += 1
@@ -375,7 +391,8 @@ def grouped(records):
 
 STATS_ORDER = ("reads", "aligned", "aligned_unique", "aligned_multi", "unaligned", "suppressed_multimapper",
                "rejected", "rejected_soft_clip", "rejected_indel", "rejected_mismatches", "rejected_conversions",
-               "rejected_too_short", "rejected_length_budget", "alignments_hard_clipped", "assigned_to_contig")
+               "rejected_too_short", "rejected_length_budget", "alignments_hard_clipped", "assigned_to_contig",
+               "assigned_to_contig_slack")
 
 
 def write_stats(stats: Counter, path: str):

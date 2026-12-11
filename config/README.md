@@ -130,6 +130,7 @@ Section from default config is shown below.
     'allow_indels' : "", #(OPTIONAL)
     'soft_clipping' : "reject", #(OPTIONAL) "reject" or "hard_clip"
     'multimapper_assignment' : "random", #(OPTIONAL) "random" or "prefer_contigs" (extended_reference)
+    'contig_mismatch_slack' : "", #(OPTIONAL) with prefer_contigs: extra mismatches allowed for a contig hit to win
     'bowtie_index_dir' : "", #(OPTIONAL) default - will be created automatically in your working dir if aligner will be set to bowtie
     'bowtie_index_params' : "", #(OPTIONAL)
     'bowtie_map_params' : "-v 1 -m 10 --best --strata -S", #(OPTIONAL)

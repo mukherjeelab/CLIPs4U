@@ -43,6 +43,11 @@ APPROACHES = {
     "bowtie_conv_budget_prefer": {"aligner": "bowtie", "conversion_aware": True,
                                   "mismatch_length_budget": "15:0,20:2,26:3", "extended_reference": True,
                                   "multimapper_assignment": "prefer_contigs"},
+    "bowtie_prefer_slack1": {"aligner": "bowtie", "extended_reference": True, "multimapper_assignment": "prefer_contigs",
+                             "contig_mismatch_slack": 1},
+    "bowtie_conv_budget_prefer_slack1": {"aligner": "bowtie", "conversion_aware": True,
+                                         "mismatch_length_budget": "15:0,20:2,26:3", "extended_reference": True,
+                                         "multimapper_assignment": "prefer_contigs", "contig_mismatch_slack": 1},
 }
 SELECT = os.path.join(REPO, "workflow", "scripts", "select_alignments.py")
 

@@ -215,6 +215,25 @@ def test_prefer_contigs():
     assert select([one] + rest, Policy(**aware), Counter()) is None
 
 
+def test_prefer_contigs_slack():
+    # ncRNA read: exact genomic pseudo-copy + contig hit with 1 mismatch
+    hits = [seg(pos=100), seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", ref="ext_tRNA-X", pos=5)]
+    pol = dict(max_mismatches=1, report_limit=101, best_first=True, prefer_prefix="ext_")
+    assert select(hits, Policy(**pol), Counter()).reference_name == "c1"
+    st = Counter()
+    keep = select(hits, Policy(**pol, prefer_slack=1), st)
+    assert keep.reference_name == "ext_tRNA-X" and keep.get_tag("NH") == 1 and st["assigned_to_contig_slack"] == 1
+    # two mismatches more: no switch with slack 1
+    two = [seg(pos=100), seg(seq="ACGTTCGTACGTACGTACGT", md="4A14A0", ref="ext_tRNA-X", pos=5)]
+    assert select(two, Policy(**{**pol, "max_mismatches": 2}, prefer_slack=1), Counter()).reference_name == "c1"
+    # truncated list whose worst hit is in the contig stratum: other contig hits may be unlisted -> no switch,
+    # the genomic best stratum (complete: worst listed hit has more mismatches) is used
+    mm = "ACGTTCGTACGTACGTACGT"
+    trunc = [seg(pos=100)] + [seg(seq=mm, md="4A15", pos=200 + 5 * i) for i in range(99)] + \
+        [seg(seq=mm, md="4A15", ref="ext_tRNA-X", pos=5)]
+    assert select(trunc, Policy(**pol, prefer_slack=1), Counter()).reference_name == "c1"
+
+
 def test_text_record_matches_pysam():
     from clips4u.alnselect import TextRecord
     a = seg("t", seq="ACGTTCGTACGTACGTACGT", md="4A15", flag=16, nm=1)
