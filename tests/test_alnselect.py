@@ -9,7 +9,8 @@ import select_alignments as sa
 from clips4u.alnselect import Policy, evaluate, grouped, mismatch_bases, pick, select, to_hard_clips
 
 HEADER = pysam.AlignmentHeader.from_dict({"HD": {"VN": "1.6"}, "SQ": [{"SN": "c1", "LN": 1000},
-                                                                     {"SN": "c2", "LN": 1000}]})
+                                                                     {"SN": "c2", "LN": 1000},
+                                                                     {"SN": "ext_tRNA-X", "LN": 1000}]})
 
 
 def seg(name="r", seq="ACGTACGTACGTACGTACGT", cigar="20M", md="20", pos=100, ref="c1", flag=0, nm=None):
@@ -187,3 +188,28 @@ def test_length_budget():
     assert select([short_mm], Policy(length_budget=b), st) is None and st["rejected_length_budget"] == 1
     assert select([seg(seq="ACGTTCGTACGTACGTACGT", md="4A15")], Policy(length_budget=b), Counter()) is not None
     assert select([seg(seq="ACGTACGTACGTACGTAC", md="18", cigar="18M")], Policy(length_budget=b), Counter())
+
+
+def test_prefer_contigs():
+    # 15 identical genomic copies + 1 contig hit in the best stratum: suppressed without preference,
+    # assigned to the contig with it (genomic copies do not count as multimappers)
+    hits = [seg(pos=100 + 20 * i) for i in range(15)] + [seg(ref="ext_tRNA-X", pos=5)]
+    pol = dict(max_mismatches=1, max_multimappers=10, report_limit=101, best_first=True)
+    assert select(hits, Policy(**pol), Counter()) is None
+    st = Counter()
+    keep = select(hits, Policy(**pol, prefer_prefix="ext_"), st)
+    assert keep.reference_name == "ext_tRNA-X" and keep.get_tag("NH") == 1 and st["assigned_to_contig"] == 1
+    # a contig hit outside the best stratum does not win (pre-tRNA read matching only the genomic locus)
+    pre = [seg(pos=100), seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", ref="ext_tRNA-X", pos=5)]
+    assert select(pre, Policy(**pol, prefer_prefix="ext_"), Counter()).reference_name == "c1"
+    # full best-first list (101 hits, all tied): contig hit listed, unlisted hits can only tie -> kept
+    full = [seg(pos=100 + 5 * i) for i in range(100)] + [seg(ref="ext_tRNA-X", pos=5)]
+    assert select(full, Policy(**pol, prefer_prefix="ext_"), Counter()).reference_name == "ext_tRNA-X"
+    # ... but not when the aligner does not list best-first (an unlisted hit could be better)
+    assert select(full, Policy(**{**pol, "best_first": False}, prefer_prefix="ext_"), Counter()) is None
+    # conversion-aware: listed best (1 other, 0 conv) on the contig; an unlisted (0, 2) hit is possible
+    # when t_max = 1 < o - 1 + K + 1 -> conservative
+    one = seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", ref="ext_tRNA-X", pos=5)
+    rest = [seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=100 + 5 * i) for i in range(100)]
+    aware = dict(pol, conversion="T>C", max_conversions=2, prefer_prefix="ext_")
+    assert select([one] + rest, Policy(**aware), Counter()) is None

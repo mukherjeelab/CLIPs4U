@@ -117,6 +117,8 @@ Common settings, translated for each aligner (empty = the aligner's own paramete
 
 bowtie2 reports up to `2 x max_multimappers + 1` alignments per read (`-k`) with a constant score threshold (`max_mismatches` x 6, no gaps unless `allow_indels`); `workflow/scripts/select_alignments.py` then keeps the best stratum (fewest mismatches), discards reads with more than `max_multimappers` best hits and keeps one of them, chosen reproducibly at random - the equivalent of bowtie `-v 1 -m 10 --best --strata`. Its counts (`logs/align_select/<sample>.tsv`) are used in the report. `bowtie2_map_params` holds only the seed settings; `-k` and the scoring options are set by the workflow.
 
+**Multimapper assignment** (experimental, Phase 4). With `extended_reference: True` and `genomic_copy_masking: none`, reads of tRNAs, 5S, snRNAs etc. match both the contig and every genomic copy and are suppressed as multimappers or placed on a random copy. `multimapper_assignment: prefer_contigs` assigns them to the contig when a contig is among the best alignments; the genomic copies then do not count as multimappers. Reads that match only a genomic locus (pre-tRNAs with leader / trailer) stay there - unlike copy masking, which removes them. Requires a selecting aligner (bowtie switches to `-k 101 --best` + selection step; not STAR).
+
 **Soft clipping.** PARalyzer 1.5 mis-counts conversions in soft-clipped reads, so soft-clipped alignments never reach it: with `soft_clipping: reject` (default) they are discarded, with `hard_clip` the clipped bases are removed (MD/NM stay valid). Local alignment (bowtie2 `--local`, STAR without `--alignEndsType EndToEnd`) is refused unless `soft_clipping: hard_clip` is set. End-to-end alignment is strongly recommended: local alignment clips mismatching read ends, and T>C conversions near the ends are lost with them (synthetic test data: 67 % fewer conversion events, 32 % fewer aligned reads with bowtie2 `--local`).
 
 Section from default config is shown below.
@@ -127,6 +129,7 @@ Section from default config is shown below.
     'max_multimappers' : "", #(OPTIONAL)
     'allow_indels' : "", #(OPTIONAL)
     'soft_clipping' : "reject", #(OPTIONAL) "reject" or "hard_clip"
+    'multimapper_assignment' : "random", #(OPTIONAL) "random" or "prefer_contigs" (extended_reference)
     'bowtie_index_dir' : "", #(OPTIONAL) default - will be created automatically in your working dir if aligner will be set to bowtie
     'bowtie_index_params' : "", #(OPTIONAL)
     'bowtie_map_params' : "-v 1 -m 10 --best --strata -S", #(OPTIONAL)

@@ -353,3 +353,15 @@ def test_conversion_aware_dags(project, kw, align_rule, index_rule, cmd):
     assert counts.get(align_rule) == 2 and counts.get(index_rule) == 1, counts
     assert cmd in res.stdout
     assert "select_alignments.py" in res.stdout
+
+
+def test_prefer_contigs_dag(project, tmp_path):
+    """multimapper_assignment: prefer_contigs - bowtie -k 101 --best + selection with the contig prefix."""
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(genome_fasta="", gtf="", extended_reference=True,
+                                                 multimapper_assignment="prefer_contigs"))
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert job_counts(res.stdout).get("genome_alignment_bowtie") == 2
+    out = res.stdout
+    assert "bowtie -v 1 --best -S -k 101" in out and "--prefer-prefix ext_" in out
+    assert "/ext_all_none/bowtie_index/" in out

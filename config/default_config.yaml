@@ -49,6 +49,7 @@ soft_clipping: "reject" #(OPTIONAL) "reject" or "hard_clip": soft-clipped alignm
 conversion_aware: False #(OPTIONAL, experimental, Phase 3.3) bowtie / bowtie2: count CONVERSION mismatches separately and allow max_conversions of them on top of max_mismatches (ngm and hisat3n are always conversion-aware)
 max_conversions: "" #(OPTIONAL) conversions allowed per alignment in conversion-aware mode; "" = bowtie: 3 - max_mismatches, others: 4
 mismatch_length_budget: "" #(OPTIONAL, experimental, Phase 3.3) reads whose best alignment has more mismatches (incl. conversions) than allowed for their length are discarded, e.g. "15:0,20:2,26:3"; "" = off
+multimapper_assignment: "random" #(OPTIONAL, experimental, Phase 4) "random" or "prefer_contigs": with extended_reference, reads whose best alignments include an extended-reference contig are assigned to the contig instead of a random genomic copy (alternative to genomic_copy_masking that keeps pre-tRNA reads); bowtie / bowtie2 / hisat3n / ngm
 bowtie_index_dir: "" #(OPTIONAL) directory with a bowtie index named "bwt"; default: built automatically in resources_dir
 bowtie_index_params: "" #(OPTIONAL)
 bowtie_map_params: "-v 1 -m 10 --best --strata -S" #(OPTIONAL)

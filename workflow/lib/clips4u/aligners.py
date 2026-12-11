@@ -30,12 +30,18 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from clips4u.extref import PREFIX as CONTIG_PREFIX  # extended-reference contig names
+
 DEFAULT_MISMATCHES = 1
 DEFAULT_MULTIMAPPERS = 10
 DEFAULT_CONVERSIONS = 4
 #: mismatch penalty used with constant score thresholds (FASTA input: maximum quality)
 MM_PENALTY = 6
 BOWTIE_MAX_V = 3
+#: hits requested per read with multimapper_assignment: prefer_contigs - tRNA genes have up to ~30
+#: identical genomic copies, all of them must be listed for the contig hit to be found reliably
+PREFER_CONTIGS_REPORT_LIMIT = 101
+
 #: aligners whose output always goes through the selection step
 SELECTING = ("bowtie2", "ngm", "hisat3n")
 #: aligners that always count conversions separately
@@ -107,6 +113,15 @@ def conversion_aware(cfg: Mapping[str, Any]) -> bool:
     return cfg["aligner"] in ALWAYS_CONVERSION_AWARE or bool(cfg.get("conversion_aware"))
 
 
+def prefer_contigs(cfg: Mapping[str, Any]) -> bool:
+    return cfg.get("multimapper_assignment") == "prefer_contigs"
+
+
+def bowtie_k_mode(cfg: Mapping[str, Any]) -> bool:
+    """bowtie reports all hits (-k) and the selection step chooses (instead of -m / --strata)."""
+    return cfg["aligner"] == "bowtie" and (conversion_aware(cfg) or prefer_contigs(cfg))
+
+
 def settings(cfg: Mapping[str, Any]) -> dict:
     """Effective limits of the selection step (and of the aligners that use it)."""
     aligner = cfg["aligner"]
@@ -125,7 +140,7 @@ def settings(cfg: Mapping[str, Any]) -> dict:
             "conversion_aware": aware,
             # one more than allowed tells "too many"; the slack keeps reads whose best stratum is
             # small but which also have worse hits
-            "report_limit": 2 * mult + 1,
+            "report_limit": max(2 * mult + 1, PREFER_CONTIGS_REPORT_LIMIT if prefer_contigs(cfg) else 0),
             "allow_indels": bool(cfg.get("allow_indels"))}
 
 
@@ -140,7 +155,7 @@ def bowtie_params(cfg: Mapping[str, Any]) -> str:
     """bowtie_map_params with -v / -m replaced by the common settings when these are set;
     conversion-aware: all alignments with up to N+K mismatches (-k), selection afterwards."""
     params = " ".join(tokens(cfg["bowtie_map_params"]))
-    if conversion_aware(cfg):
+    if bowtie_k_mode(cfg):
         s = settings(cfg)
         params = drop_option(drop_option(params, "-m", True), "--strata")
         params = set_option(params, "-v", s["max_mismatches"] + s["max_conversions"])
@@ -242,7 +257,7 @@ def star_params(cfg: Mapping[str, Any]) -> str:
 
 def uses_selection(cfg: Mapping[str, Any]) -> bool:
     return cfg["aligner"] in SELECTING or cfg["aligner"] == "star" or (
-        cfg["aligner"] == "bowtie" and (conversion_aware(cfg) or bool(cfg.get("mismatch_length_budget"))))
+        cfg["aligner"] == "bowtie" and (bowtie_k_mode(cfg) or bool(cfg.get("mismatch_length_budget"))))
 
 
 def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
@@ -266,6 +281,8 @@ def select_args(cfg: Mapping[str, Any], aligner: str | None = None) -> str:
     if s["conversion_aware"]:
         # quoted: "T>C" would otherwise be a shell redirection
         args += f" --conversion '{cfg['CONVERSION']}' --max-conversions {s['max_conversions']}"
+    if prefer_contigs(cfg):
+        args += f" --prefer-prefix {CONTIG_PREFIX}"
     return args + (" --allow-indels" if s["allow_indels"] else "")
 
 
@@ -296,6 +313,10 @@ def check(cfg: Mapping[str, Any]) -> list:
         errors.append("allow_indels: bowtie (1) cannot align with gaps; use bowtie2, hisat3n or STAR")
     if aligner == "star" and cfg.get("conversion_aware"):
         errors.append("conversion_aware is not available for STAR (use bowtie, bowtie2, ngm or hisat3n)")
+    if prefer_contigs(cfg) and not cfg.get("extended_reference"):
+        errors.append("multimapper_assignment: prefer_contigs needs extended_reference: True")
+    if prefer_contigs(cfg) and aligner == "star":
+        errors.append("multimapper_assignment: prefer_contigs is not available for STAR (reports one hit per read)")
     if aligner == "ngm" and cfg.get("CONVERSION", "T>C") != "T>C":
         errors.append("NextGenMap SLAM-seq scoring supports only T>C conversions")
     if aligner == "bowtie" and conversion_aware(cfg):

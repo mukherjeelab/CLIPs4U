@@ -134,3 +134,26 @@ def test_hisat3n_and_ngm_options(defaults, repo_dir):
 def test_phase33_invalid_settings(defaults, repo_dir, kw, msg):
     with pytest.raises(ConfigError, match=msg):
         cfg(defaults, repo_dir, **kw)
+
+
+def test_prefer_contigs(defaults, repo_dir):
+    c = cfg(defaults, repo_dir, extended_reference=True, multimapper_assignment="prefer_contigs")
+    p = bowtie_params(c).split()
+    assert "-m" not in p and "--strata" not in p and "--best" in p and p[p.index("-k") + 1] == "101"
+    assert p[p.index("-v") + 1] == "1"
+    sel = select_args(c)
+    assert "--prefer-prefix ext_" in sel and "--best-first" in sel and "--report-limit 101" in sel
+    assert "--conversion" not in sel
+    b2 = cfg(defaults, repo_dir, aligner="bowtie2", extended_reference=True, multimapper_assignment="prefer_contigs")
+    assert "-k 101" in bowtie2_params(b2) and "--prefer-prefix ext_" in select_args(b2)
+    assert "--prefer-prefix" not in select_args(cfg(defaults, repo_dir, extended_reference=True))
+
+
+@pytest.mark.parametrize("kw,msg", [
+    ({"multimapper_assignment": "prefer_contigs"}, "needs extended_reference"),
+    ({"multimapper_assignment": "prefer_contigs", "extended_reference": True, "aligner": "star"}, "not available for STAR"),
+    ({"multimapper_assignment": "contigs"}, "multimapper_assignment must be one of"),
+])
+def test_prefer_contigs_invalid(defaults, repo_dir, kw, msg):
+    with pytest.raises(ConfigError, match=msg):
+        cfg(defaults, repo_dir, **kw)

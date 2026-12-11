@@ -22,6 +22,7 @@ ALIGNERS = {
     "hisat3n": "hisat3n", "hisat-3n": "hisat3n", "h3n": "hisat3n",
 }
 SOFT_CLIP_POLICIES = ("reject", "hard_clip")
+MULTIMAPPER_ASSIGNMENTS = ("random", "prefer_contigs")
 CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
 MOTIF_METHODS = ("meme", "dreme", "streme")
@@ -40,7 +41,7 @@ STRING_KEYS = (
     "dfam_source", "rrna45s_source", "extra_contigs", "genomic_copy_masking", "extra_contigs_fasta",
     "snp_source", "snp_vcf", "mask_bed", "modification_source",
     "bowtie2_index_dir", "bowtie2_index_params", "bowtie2_map_params", "soft_clipping",
-    "hisat3n_map_params", "ngm_map_params", "mismatch_length_budget",
+    "hisat3n_map_params", "ngm_map_params", "mismatch_length_budget", "multimapper_assignment",
 )
 
 
@@ -174,6 +175,10 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     if clip not in SOFT_CLIP_POLICIES:
         raise ConfigError(f"soft_clipping must be one of {SOFT_CLIP_POLICIES}, got {clip!r}")
     out["soft_clipping"] = clip
+    assign = (out["multimapper_assignment"] or "random").lower()
+    if assign not in MULTIMAPPER_ASSIGNMENTS:
+        raise ConfigError(f"multimapper_assignment must be one of {MULTIMAPPER_ASSIGNMENTS}, got {assign!r}")
+    out["multimapper_assignment"] = assign
     if out["mismatch_length_budget"]:
         from clips4u.alnselect import parse_length_budget
 

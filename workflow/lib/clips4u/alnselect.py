@@ -16,6 +16,10 @@ bowtie ``-a``) are reduced here to what PARalyzer gets from bowtie ``-v N -m M -
   when the aligner was asked for ``report_limit`` alignments and returned that many, the read is
   suppressed too (the hit list may be incomplete) - unless the aligner lists hits best-first by total
   mismatches (bowtie ``--best``) and the unlisted hits provably cannot reach the best stratum;
+* optional contig preference (``prefer_prefix``, e.g. ``ext_``): when the best stratum contains
+  alignments to extended-reference contigs, only those are kept - the genomic copies of the contig
+  RNA then neither count as multimappers nor receive the read (an alternative to copy masking that
+  keeps reads which match only the genomic locus, e.g. pre-tRNAs with leader/trailer);
 * one alignment per read is kept, chosen pseudo-randomly but reproducibly (hash of the read name),
   so ties are not resolved by reference order; NH:i is set to the number of best alignments.
 """
@@ -54,6 +58,8 @@ class Policy:
     #: ((min_length, max_total_mismatches), ...) ascending: mismatches incl. conversions allowed in the
     #: best alignment of a read of that aligned length (short reads with mismatches are often misplaced)
     length_budget: tuple = ()
+    #: reference-name prefix of preferred sequences (extended-reference contigs); None: no preference
+    prefer_prefix: str | None = None
 
     def __post_init__(self):
         if self.soft_clips not in SOFT_CLIP_POLICIES:
@@ -185,6 +191,15 @@ def complete_best_stratum(mapped, best, policy: Policy) -> bool:
     return o == 0 or t_max > o - 1 + policy.max_conversions
 
 
+def no_better_unlisted(mapped, best, policy: Policy) -> bool:
+    """For a full, best-first hit list: no unlisted hit can have a key < best (equal is possible)."""
+    t_max = max(len(mismatch_bases(r)) for r in mapped)
+    o, c = best
+    if t_max < o + c:
+        return False
+    return o == 0 or t_max > o - 1 + policy.max_conversions
+
+
 def pick(name: str, n: int) -> int:
     """Reproducible pseudo-random index in ``range(n)`` for a read."""
     return zlib.crc32(name.encode()) % n if n > 1 else 0
@@ -219,6 +234,16 @@ def select(group, policy: Policy, stats: Counter):
     truncated = bool(policy.report_limit) and len(mapped) >= policy.report_limit
     if truncated and policy.best_first and complete_best_stratum(mapped, best, policy):
         truncated = False
+    if policy.prefer_prefix:
+        preferred = [r for r in tied if r.reference_name.startswith(policy.prefer_prefix)]
+        if preferred:
+            if len(preferred) < len(tied):
+                stats["assigned_to_contig"] += 1
+            tied = preferred
+            if truncated and policy.best_first and no_better_unlisted(mapped, best, policy):
+                # unlisted hits are at best in the same stratum: they only add genomic copies (or
+                # further contig hits - NH may then be too low, the assignment stays on a contig)
+                truncated = False
     allowed = budget_for(tied[0].query_alignment_length, policy.length_budget)
     if allowed is not None and sum(best) > allowed:
         stats["rejected"] += 1
@@ -256,7 +281,7 @@ def grouped(records):
 
 STATS_ORDER = ("reads", "aligned", "aligned_unique", "aligned_multi", "unaligned", "suppressed_multimapper",
                "rejected", "rejected_soft_clip", "rejected_indel", "rejected_mismatches", "rejected_conversions",
-               "rejected_too_short", "rejected_length_budget", "alignments_hard_clipped")
+               "rejected_too_short", "rejected_length_budget", "alignments_hard_clipped", "assigned_to_contig")
 
 
 def write_stats(stats: Counter, path: str):
