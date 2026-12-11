@@ -213,3 +213,43 @@ def test_prefer_contigs():
     rest = [seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=100 + 5 * i) for i in range(100)]
     aware = dict(pol, conversion="T>C", max_conversions=2, prefer_prefix="ext_")
     assert select([one] + rest, Policy(**aware), Counter()) is None
+
+
+def test_text_record_matches_pysam():
+    from clips4u.alnselect import TextRecord
+    a = seg("t", seq="ACGTTCGTACGTACGTACGT", md="4A15", flag=16, nm=1)
+    t = TextRecord.parse(a.to_string())
+    assert t is not None and t.is_reverse and not t.is_unmapped and t.query_alignment_length == 20
+    assert mismatch_bases(t) == mismatch_bases(a) and evaluate(t, Policy(conversion="T>C", max_conversions=1)) \
+        == evaluate(a, Policy(conversion="T>C", max_conversions=1))
+    assert TextRecord.parse(seg(seq="GGACGTACGTACGTACGTAC", cigar="2S18M", md="18").to_string()) is None
+    assert TextRecord.parse(unmapped().to_string()).is_unmapped
+    t.flag |= 256
+    t.set_tag("NH", 3, "i")
+    s = t.to_segment(HEADER)
+    assert s.flag & 256 and s.get_tag("NH") == 3 and s.get_tag("NM") == 1
+
+
+def test_script_threads_give_identical_output(tmp_path):
+    sam = tmp_path / "in.sam"
+    rows = []
+    for i in range(300):
+        n = f"r{i}"
+        rows += [seg(n, pos=10 + i), seg(n, seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=500 + i, flag=16)]
+        if i % 3 == 0:
+            rows.append(seg(n, ref="ext_tRNA-X", pos=i))
+        if i % 7 == 0:
+            rows.append(seg(n, seq="GGACGTACGTACGTACGTAC", cigar="2S18M", md="18", pos=700))
+        if i % 11 == 0:
+            rows = rows[:-2] + [unmapped(n)]
+    with pysam.AlignmentFile(str(sam), "wh", header=HEADER) as out:
+        for r in rows:
+            out.write(r)
+    res = {}
+    for threads in ("1", "3"):
+        o, st = tmp_path / f"o{threads}.sam", tmp_path / f"s{threads}.tsv"
+        assert sa.main(["--input", str(sam), "--output", str(o), "--stats", str(st), "--threads", threads,
+                        "--batch-size", "17", "--soft-clips", "hard_clip", "--prefer-prefix", "ext_",
+                        "--conversion", "T>C", "--max-conversions", "1"]) == 0
+        res[threads] = (o.read_text(), st.read_text())
+    assert res["1"] == res["3"] and "ext_tRNA-X" in res["1"][0]

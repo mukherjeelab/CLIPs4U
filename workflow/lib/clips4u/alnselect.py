@@ -35,6 +35,8 @@ from clips4u.convmask import CONVERSION_BASES
 
 SOFT_CLIP_POLICIES = ("reject", "hard_clip")
 _MD_TOKEN = re.compile(r"(\d+)|(\^[A-Za-z]+)|([A-Za-z])")
+_MD_DELETION = re.compile(r"\^[A-Za-z]+")
+_MD_SPLIT = re.compile(r"([A-Za-z])")
 
 # pysam CIGAR operation codes
 M, I, D, N, S, H, P, EQ, X = range(9)
@@ -99,10 +101,24 @@ def mismatch_bases(read):
         raise ValueError(f"{read.query_name}: no MD tag")
     md = read.get_tag("MD")
     seq = read.query_sequence
+    cig = read.cigartuples
+    if len(cig) == 1 and cig[0][0] in (M, EQ, X) and "^" not in md:  # fast path: no clips / gaps
+        if md.isdigit():
+            return []
+        seq = seq.upper()
+        out = []
+        i = 0
+        for tok in _MD_SPLIT.split(md):  # "12A3C0" -> ["12", "A", "3", "C", "0"]
+            if tok.isdigit():
+                i += int(tok)
+            elif tok:
+                out.append((tok.upper(), seq[i]))
+                i += 1
+        return out
     # aligned query positions, in reference order, for M/=/X operations
     aligned_q = []
     q = 0
-    for op, length in read.cigartuples:
+    for op, length in cig:
         if op in (M, EQ, X):
             aligned_q.extend(range(q, q + length))
         if op in _QUERY_OPS:
@@ -155,20 +171,24 @@ def evaluate(read, policy: Policy):
     ``reason`` names the check that failed (or ``"hard_clipped"`` / ``""``).
     """
     note = ""
-    if any(op == S for op, _ in read.cigartuples):
-        if policy.soft_clips == "reject":
-            return None, "soft_clip"
-        to_hard_clips(read)
-        note = "hard_clipped"
-    if not policy.allow_indels and any(op in (I, D) for op, _ in read.cigartuples):
-        return None, "indel"
+    cig = read.cigartuples
+    if len(cig) > 1:  # a single M / = / X operation has no clips or gaps
+        if any(op == S for op, _ in cig):
+            if policy.soft_clips == "reject":
+                return None, "soft_clip"
+            to_hard_clips(read)
+            note = "hard_clipped"
+        if not policy.allow_indels and any(op in (I, D) for op, _ in read.cigartuples):
+            return None, "indel"
+    elif cig[0][0] == S:
+        return None, "soft_clip"  # fully clipped
     if read.query_alignment_length < policy.min_aligned_length:
         return None, "too_short"
     mism = mismatch_bases(read)
     conv = 0
     if policy.conversion:
-        ref_b, read_b = CONVERSION_BASES[policy.conversion]["-" if read.is_reverse else "+"]
-        conv = sum(1 for r, b in mism if r == ref_b and b == read_b)
+        conv_pair = CONVERSION_BASES[policy.conversion]["-" if read.is_reverse else "+"]
+        conv = mism.count(conv_pair)
     other = len(mism) - conv
     if other > policy.max_mismatches:
         return None, "mismatches"
@@ -177,23 +197,35 @@ def evaluate(read, policy: Policy):
     return (other, conv), note
 
 
-def complete_best_stratum(mapped, best, policy: Policy) -> bool:
+def n_mismatches(read) -> int:
+    """Number of mismatches from the MD tag (letters outside ``^`` deletions)."""
+    md = read.get_tag("MD")
+    if "^" in md:
+        md = _MD_DELETION.sub("", md)
+    return len(md) - sum(md.count(d) for d in "0123456789")
+
+
+def _t_max(mapped) -> int:
+    return max(n_mismatches(r) for r in mapped)
+
+
+def complete_best_stratum(mapped, best, policy: Policy, t_max: int | None = None) -> bool:
     """For a full, best-first (by total mismatches) hit list: can an unlisted hit have a key <= best?
 
     Unlisted hits have at least ``t_max`` mismatches (the worst listed). A hit with key (o, c) <= best
     has o < o* (any c <= max_conversions) or o == o* and c <= c*; all such hits have fewer than
     ``t_max`` mismatches - and were therefore listed - when t_max > o* + c* and t_max > o* - 1 + K.
     """
-    t_max = max(len(mismatch_bases(r)) for r in mapped)
+    t_max = _t_max(mapped) if t_max is None else t_max
     o, c = best
     if t_max <= o + c:
         return False
     return o == 0 or t_max > o - 1 + policy.max_conversions
 
 
-def no_better_unlisted(mapped, best, policy: Policy) -> bool:
+def no_better_unlisted(mapped, best, policy: Policy, t_max: int | None = None) -> bool:
     """For a full, best-first hit list: no unlisted hit can have a key < best (equal is possible)."""
-    t_max = max(len(mismatch_bases(r)) for r in mapped)
+    t_max = _t_max(mapped) if t_max is None else t_max
     o, c = best
     if t_max < o + c:
         return False
@@ -232,7 +264,8 @@ def select(group, policy: Policy, stats: Counter):
     best = min(k for k, _ in valid)
     tied = [r for k, r in valid if k == best]
     truncated = bool(policy.report_limit) and len(mapped) >= policy.report_limit
-    if truncated and policy.best_first and complete_best_stratum(mapped, best, policy):
+    t_max = _t_max(mapped) if truncated and policy.best_first else None
+    if truncated and policy.best_first and complete_best_stratum(mapped, best, policy, t_max):
         truncated = False
     if policy.prefer_prefix:
         preferred = [r for r in tied if r.reference_name.startswith(policy.prefer_prefix)]
@@ -240,7 +273,7 @@ def select(group, policy: Policy, stats: Counter):
             if len(preferred) < len(tied):
                 stats["assigned_to_contig"] += 1
             tied = preferred
-            if truncated and policy.best_first and no_better_unlisted(mapped, best, policy):
+            if truncated and policy.best_first and no_better_unlisted(mapped, best, policy, t_max):
                 # unlisted hits are at best in the same stratum: they only add genomic copies (or
                 # further contig hits - NH may then be too low, the assignment stays on a contig)
                 truncated = False
@@ -262,6 +295,67 @@ def select(group, policy: Policy, stats: Counter):
     if policy.conversion:
         stats[f"aligned_with_{min(best[1], 3)}{'+' if best[1] >= 3 else ''}_conversions"] += 1
     return keep
+
+
+class TextRecord:
+    """Minimal read-only view of a SAM text line with a plain ``<n>M`` CIGAR (or unmapped) - the
+    attributes ``evaluate`` / ``select`` use, without building a pysam record for every hit (most hits
+    are discarded). ``to_segment`` returns the pysam record with the changes ``select`` made."""
+
+    __slots__ = ("line", "query_name", "flag", "reference_name", "mapping_quality", "cigartuples",
+                 "query_sequence", "query_alignment_length", "_md", "_nh")
+
+    def __init__(self, line: str, fields: list):
+        self.line = line
+        self.query_name = fields[0]
+        self.flag = int(fields[1])
+        self.reference_name = fields[2]
+        self.mapping_quality = int(fields[4])
+        self.query_sequence = fields[9]
+        n = len(fields[9])
+        self.cigartuples = [(M, n)] if fields[5] != "*" else None
+        self.query_alignment_length = n if fields[5] != "*" else 0
+        self._md = None
+        self._nh = None
+        for tag in fields[11:]:
+            if tag.startswith("MD:Z:"):
+                self._md = tag[5:]
+                break
+
+    @classmethod
+    def parse(cls, line: str):
+        """A TextRecord for simple lines, ``None`` when a full pysam record is needed."""
+        fields = line.split("\t")
+        cigar = fields[5]
+        if cigar == "*" or (cigar[-1] == "M" and cigar[:-1].isdigit() and int(cigar[:-1]) == len(fields[9])):
+            return cls(line, fields)
+        return None
+
+    is_reverse = property(lambda self: bool(self.flag & 0x10))
+    is_unmapped = property(lambda self: bool(self.flag & 0x4))
+    is_supplementary = property(lambda self: bool(self.flag & 0x800))
+
+    def has_tag(self, tag):
+        return tag == "MD" and self._md is not None
+
+    def get_tag(self, tag):
+        if tag != "MD" or self._md is None:
+            raise KeyError(tag)
+        return self._md
+
+    def set_tag(self, tag, value, value_type=None):
+        if tag != "NH":
+            raise NotImplementedError(tag)
+        self._nh = value
+
+    def to_segment(self, header):
+        import pysam
+        rec = pysam.AlignedSegment.fromstring(self.line, header)
+        rec.flag = self.flag
+        rec.mapping_quality = self.mapping_quality
+        if self._nh is not None:
+            rec.set_tag("NH", self._nh, "i")
+        return rec
 
 
 def grouped(records):

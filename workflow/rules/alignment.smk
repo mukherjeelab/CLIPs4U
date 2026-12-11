@@ -34,7 +34,7 @@ if P["aligner"] == "star":
             STAR {params.extra} --runThreadN {threads} --genomeDir {params.index} \
                 --outFileNamePrefix {params.prefix} --readFilesIn {input.reads} > {log.out_log} 2> {log.err_log}
             samtools view -h {output.bam} 2>> {log.err_log} \
-                | python {params.script} {params.select} --stats {log.select} 2>> {log.err_log} \
+                | python {params.script} {params.select} --threads $(( {threads} / 2 > 0 ? {threads} / 2 : 1 )) --stats {log.select} 2>> {log.err_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.err_log}
             """
 
@@ -60,7 +60,7 @@ elif P["aligner"] == "bowtie2":
         shell:
             """
             bowtie2 {params.extra} -p {threads} -x {params.index} -U {input.reads} 2> {log.err_log} \
-                | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
+                | python {params.script} {params.select} --threads $(( {threads} / 2 > 0 ? {threads} / 2 : 1 )) --stats {log.select} 2> {log.out_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """
 
@@ -86,7 +86,7 @@ elif P["aligner"] == "hisat3n":
         shell:
             """
             hisat-3n {params.extra} -p {threads} -x {params.index} -U {input.reads} 2> {log.err_log} \
-                | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
+                | python {params.script} {params.select} --threads $(( {threads} / 2 > 0 ? {threads} / 2 : 1 )) --stats {log.select} 2> {log.out_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """
 
@@ -113,7 +113,7 @@ elif P["aligner"] == "ngm":
         shell:
             """
             ngm {params.extra} -t {threads} --no-progress -r {input.fasta} -q {input.reads} -o {output.raw} > {log.err_log} 2>&1
-            python {params.script} {params.select} --input {output.raw} --stats {log.select} 2> {log.out_log} \
+            python {params.script} {params.select} --threads {threads} --input {output.raw} --stats {log.select} 2> {log.out_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """
 
@@ -140,7 +140,7 @@ elif uses_selection(P):
         shell:
             """
             bowtie {params.extra} -p {threads} -x {params.index} -f {input.reads} 2> {log.err_log} \
-                | python {params.script} {params.select} --stats {log.select} 2> {log.out_log} \
+                | python {params.script} {params.select} --threads $(( {threads} / 2 > 0 ? {threads} / 2 : 1 )) --stats {log.select} 2> {log.out_log} \
                 | samtools sort -@ {threads} -O SAM -T ali/{wildcards.sample}.sorttmp -o {output.sam} - 2>> {log.out_log}
             """
 
