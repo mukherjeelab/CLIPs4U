@@ -795,9 +795,57 @@ ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same se
   110 lost vs `none`), ARE as strong as conv.-aware + budget alone. Fewer reads are suppressed (116k vs 166k):
   contig ties are no longer multimappers and `-k 101` (instead of `-k 21`) lets the selection prove more best
   strata complete (likely the main source of the extra 150 genes; not verified). No soft-clipped reads.
+* **`contig_mismatch_slack: 1` on top** (15,291 reads switched to a contig): 5,943 clusters, 2,555 pc genes
+  (0 new / **24 lost**), 2,841 3'UTR clusters, ARE 8.0e-176. The lost genes are small clusters (5–105 reads) in
+  introns / 5' UTRs; about half are rRNA / tRNA-like fragments (e.g. CD74: 18S 5' end, GRID2 / CPXM2: tRNA),
+  the others (CD96, BASP1, LASP1, ...) look like genuine sites whose reads also match the 45S with one
+  mismatch. 45S contig +18k reads, repeat clusters -7k. Real data thus shows the risk the simulation could not:
+  slack stays opt-in (Phase 4.5). This run predates the budget fix of the slack (d96140e: short reads whose
+  1-mismatch contig hit exceeds the length budget were dropped instead of staying on the genome).
 * **MEME is now the slowest step**: on conv.-aware runs (5–5.5k filtered clusters, 2–3x the default) it takes
   2–4 h single-threaded, longer than the alignment. To do for Phase 5: cap the MEME input (e.g. top N clusters
   by read count) or use STREME (`motif_enrichment_method: streme`).
+
+### 4.5 Default strategy (decision)
+**New defaults** (dbfde41; empty config values resolve to them, `config/README.md`):
+
+| key | default | resolved when empty |
+|---|---|---|
+| `extended_reference` | `""` | on for the built-in genomes (hs / mm GENCODE); off with `genome_fasta` or user-supplied `*_index_dir` |
+| `genomic_copy_masking` | `none` | – |
+| `multimapper_assignment` | `""` | `prefer_contigs` with the extended reference (not STAR), else `random` |
+| `conversion_aware` | `""` | on for bowtie (`-v 3 -k 101 --best` + selection: ≤ 1 other mismatch + ≤ 2 conversions), off for bowtie2 / STAR |
+| `mismatch_length_budget` | `""` | `15:0,20:2,26:3` with conversion-aware alignment (incl. HISAT-3N / NGM); `off` disables |
+| `contig_mismatch_slack` | `""` | 0 (opt-in) |
+
+The pre-4.5 behaviour is `extended_reference: False`, `conversion_aware: False` (bowtie `-v 1 -m 10` on the
+genome). Revert the defaults with `git revert dbfde41`.
+
+**Evidence** (4.3, 4.3b, 4.4, 4.4b):
+* Simulated small-RNA / mRNA reads: the default has the highest recall of every class (mRNA 70.5 % correct vs
+  40 % for the old default, pre-tRNA 54 vs 28 %, mature tRNA on a contig 59 %, 45S 80 %) at the old default's
+  wrong rate (mRNA 8.7 vs 11.0 %).
+* La/SSB: 19.2 M tRNA reads on mature contigs plus 93 % of the genomic (pre-)tRNA reads, 5S off pseudogenes,
+  24,205 clusters (old default 13,810); no soft-clipped reads.
+* ZFP36 (mRNA control): 2,579 pc genes (old default 1,457; 60 of these lost), 2,842 3'UTR clusters, ARE motif
+  E 1.2e-200 (old 4.2e-111); rRNA reads leave rDNA copies / introns for the 45S contig. The extended reference
+  itself changes nothing at the mRNA level.
+
+**Alternatives kept (documented, opt-in):**
+* `genomic_copy_masking: partial / full` – masking instead of contig preference; needed only for STAR (one hit
+  per read) or other non-selecting setups. Loses pre-tRNA reads, `partial` moves 5S reads onto pseudogenes.
+* `aligner: hisat3n` (+ default budget) – highest precision (wrong rates 1–4 % in every class) at ~70 % of the
+  recall; for analyses where false sites cost more than missed ones. Index: 1 h 33, 8.5 GB.
+* `aligner: bowtie2` – no gain over bowtie for these reads; useful when indels or local alignment (with
+  `soft_clipping: hard_clip`) are wanted.
+* `aligner: star` – lowest recall / highest wrong rates for small RNAs; no contig preference or conversion-aware
+  mode. Kept for compatibility; not recommended for PAR-CLIP.
+* `contig_mismatch_slack: 1` – fewer misplaced snRNA / Y RNA / 5S reads (simulation), but takes small sites from
+  ~1 % of pc genes (ZFP36). For small-RNA-focused proteins (La/SSB-like) it may be worth it.
+
+**Costs / caveats:** first run builds the extended genome and bowtie index (~1 h, 3 GB); conversion-aware
+runs produce 2x the clusters, and MEME on them takes 2–4 h single-threaded (Phase 5: cap the MEME input or use
+STREME). Set `five_prime_adapter` (adapter remnants give false T>C with conversion-aware alignment, 3.3).
 
 ## 7. Known limitations / next steps
 
@@ -811,7 +859,7 @@ ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same se
 * Scientific extensions discussed in the review (conversion-aware alignment, replicate handling,
   background models, alternative peak callers) are not part of this branch yet.
 * Genomic-copy masking removes pre-tRNA (leader/trailer) reads and moves 5S reads onto partial
-  pseudogene copies (La/SSB, 2.8); a contig-preferring multimapper assignment is to be evaluated in
-  Phase 4 instead.
+  pseudogene copies (La/SSB, 2.8); the default is now contig preference without masking (Phase 4.5).
+* MEME takes 2–4 h on conversion-aware runs (2x the clusters); cap its input or default to STREME (Phase 5).
 * `motif_exclude_small_rna` uses the cluster's best annotation: tRNA/5S fragments inside genes are not
   excluded (could use overlap with `small_rna_regions.bed`).
