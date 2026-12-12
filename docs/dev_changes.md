@@ -771,6 +771,14 @@ single-threaded python and was the slowest part of the alignment). Read counts i
   `-k 101` alignments (154 M rejected) went through single-threaded selection; with the current code
   the selection step should be roughly 5x faster.
 * bowtie2 / HISAT-3N on the extended reference are still to be run.
+* **`contig_mismatch_slack: 1` on top of the candidate** (run with the pre-fix slack code, before d96140e:
+  short reads whose contig hit failed the budget were dropped, +16 k reads rejected by the budget):
+  130 k reads switched to a contig. tRNA contigs 19.21 → 20.54 M, 5S contig 2.72 → 3.66 M, 45S unchanged
+  (1.32 / 1.33 M); genomic tRNA 75.82 → 75.02 M. But reads in pc-gene clusters drop 1.59 → 1.11 M and
+  lncRNA 1.69 → 1.22 M (reads from 5S / tRNA-like repeat copies inside genes now go to the contigs),
+  clusters 24,205 → 22,966, pc genes 4,758 → 4,646 (5 new / 117 lost), UTR clusters 1,662 → 1,646.
+  The slack moves more 5S / tRNA reads onto contigs, at the cost of about 2 % of pc genes. This agrees
+  with ZFP36 (4.4b), so the default stays 0.
 
 ### 4.4b ZFP36 mRNA control
 ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same settings as 4.4
@@ -842,7 +850,8 @@ genome). Revert the defaults with `git revert dbfde41`.
 * `aligner: star` – lowest recall / highest wrong rates for small RNAs; no contig preference or conversion-aware
   mode. Kept for compatibility; not recommended for PAR-CLIP.
 * `contig_mismatch_slack: 1` – fewer misplaced snRNA / Y RNA / 5S reads (simulation), but takes small sites from
-  ~1 % of pc genes (ZFP36). For small-RNA-focused proteins (La/SSB-like) it may be worth it.
+  ~1 % of pc genes (ZFP36) and ~2 % on La/SSB (4.4: +1.3 M tRNA / +0.9 M 5S contig reads, -0.5 M pc-gene
+  reads). Worth it only when the small RNAs themselves are the question.
 
 **Costs / caveats:** first run builds the extended genome and bowtie index (~1 h, 3 GB); conversion-aware
 runs produce 2x the clusters, and MEME on them takes 2–4 h single-threaded (Phase 5: cap the MEME input or use
