@@ -128,11 +128,24 @@ drop everything without a gene); STAR-style MAPQ from NH so PCLIPtools keeps its
    (unique-reads requirement) and splits small RNAs into 50 nt windows. `both` recommended for mRNA
    binders; revisit in Phase 6 (dev_changes 5.5).
 
-## Phase 6 – Benchmark ☐
-Datasets of PCLIPtools (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
-classic Hafner 2010 set (PUM2, QKI, IGF2BP1–3, AGO). Metrics: simulated precision/recall, motif recovery,
-eCLIP / RBNS concordance, knockdown/RNA-seq functional validation, replicate reproducibility, depth
-robustness, runtime/memory.
+## Phase 6 – Benchmark ◐
+Decisions (2026-12-14): contenders CLIPs4U (`paralyzer` / `pcliptools` / `both`), upstream PCLIPtools
+(STAR + scripts), PARpipe / old `main` baseline, wavClusteR, CLIPper (omniCLIP dropped: very long runs, poor
+ncRNA peak annotation). Disk budget for benchmark data and runs: 150 GB (monitored). Hafner 2010 subset to
+be discussed before running; knockdown data matched to the chosen RBPs.
+Datasets: PCLIPtools paper (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
+Hafner 2010 GSE21578 (PUM2, QKI, IGF2BP1–3, AGO1–4, TNRC6A–C; 32 nt GAII; matched HEK293 GPL570
+knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
+0. ☐ Setup: dataset manifest, benchmark driver with runtime / memory / disk logging, MEME input cap.
+1. ☐ Simulation with planted T>C sites (mRNA, intron, small RNA; multimappers, depth, conversion rate):
+   site / nucleotide precision and recall.
+2. ☐ Motif recovery (known motifs vs shifted background; de novo on top N clusters).
+3. ☐ ENCODE eCLIP / RBNS concordance (gene and motif level).
+4. ☐ Knockdown / RNA-seq validation (matched datasets).
+5. ☐ Replicate reproducibility (MATR3, Hafner replicates).
+6. ☐ Depth robustness (10–75 % down-sampling).
+7. ☐ Runtime / memory.
+8. ☐ Write-up; final default peak caller.
 
 ## Phase 7 – Publication readiness ☐
 CI (GitHub Actions), per-rule conda environments / containers, replicate handling, faster motif analysis
