@@ -103,7 +103,7 @@ Section from default config is shown below.
     'modification_source' : "", #(OPTIONAL) "" = MODOMICS (with extended_reference), "none"
 ```
 
-**tRNA / rRNA reads** are kept by default and summarised in their own report section (reads, clusters and conversions per tRNA isotype/anticodon and rRNA region; coverage along the 45S and mature tRNAs). Set `discard_small_rna: True` to drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer. Motif enrichment uses clusters outside tRNAs / rRNAs unless `motif_exclude_small_rna: False`.
+**tRNA / rRNA reads** are kept by default and summarised in their own report section (reads, clusters and conversions per tRNA isotype/anticodon and rRNA region; coverage along the 45S and mature tRNAs). Set `discard_small_rna: True` to drop sense alignments on tRNA / rRNA genes (and contigs) before PARalyzer. Motif enrichment uses clusters outside tRNAs / rRNAs unless `motif_exclude_small_rna: False`, capped at the `motif_max_clusters` clusters with most reads (default: 1000 for meme, all for streme / dreme; 0 = all).
 
 **Genome alignment.** `aligner` selects [bowtie](https://bowtie-bio.sourceforge.net/index.shtml) (default; `bowtie`, `b`), [bowtie2](https://bowtie-bio.sourceforge.net/bowtie2/) (`bowtie2`, `bt2`) or [STAR](https://raw.githubusercontent.com/alexdobin/STAR/master/doc/STARmanual.pdf) (`star`, `s`). Indexes are built automatically in `resources_dir` unless `*_index_dir` points to an existing one.
 
@@ -193,14 +193,14 @@ into `annot/<sample>_consensus_clusters.tsv` (clusters overlapping on the same s
     'pcliptools_fdr' : 0.05, #(OPTIONAL)
 ```
 
-The last section contains motif enrichment parameters. Motif enrichmantis performed by one of the tools from [MEME](https://meme-suite.org/meme/). Default value for `motif_enrichment_method` is [meme](https://meme-suite.org/meme/tools/meme), user can also choose [dreme](https://meme-suite.org/meme/doc/dreme-tutorial.html) or [streme](https://meme-suite.org/meme/doc/streme-tutorial.html). `motif_enrichment_params` field should be filled with parameters specific for selected method.
+The last section contains motif enrichment parameters. Motif enrichmantis performed by one of the tools from [MEME](https://meme-suite.org/meme/). Default value for `motif_enrichment_method` is [streme](https://meme-suite.org/meme/doc/streme-tutorial.html) (seconds instead of hours; on ZFP36 it ranks UAUUUAU first, MEME third), user can also choose [meme](https://meme-suite.org/meme/tools/meme) or [dreme](https://meme-suite.org/meme/doc/dreme-tutorial.html). `motif_enrichment_params` is method-specific; left empty it defaults to `--rna --minw 4 --maxw 12` (streme), `-dna -mod anr -evt 0.05 -minw 3` (meme) or `-dna -norc` (dreme).
 
 **NOTE:** For motif enrichment analysis keep alphabet as `-dna`. Do not switch it to `-rna`. Final motifs will be changed to RNA alphabet automatically in the next steps.
 
 Section from default config is shown below.
 ```
     #motif enrichment params
-    'motif_enrichment_method' : "meme", #(OPTIONAL), possible choices "meme", "dreme", "streme"
-    'motif_enrichment_params' : "-dna -mod anr -evt 0.05 -minw 3", #(OPTIONAL); be aware that some prameters are specific for enrichment method chosen
+    'motif_enrichment_method' : "streme", #(OPTIONAL), possible choices "streme", "meme", "dreme"
+    'motif_enrichment_params' : "", #(OPTIONAL); method-specific, empty = defaults per method
 }
 ```

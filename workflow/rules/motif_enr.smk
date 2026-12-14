@@ -8,10 +8,19 @@ rule motif_input:
         "motif_enrichment/{sample}_motif_input.bed",
     params:
         exclude="--exclude-small-rna" if P["motif_exclude_small_rna"] else "",
+        cap=P["motif_max_clusters"],
     log:
         "logs/motif_enrichment/{sample}_input.log",
     shell:
-        "python {input.script} --bed {input.bed} --clusters {input.clusters} {params.exclude} --output {output} > {log} 2>&1"
+        "python {input.script} --bed {input.bed} --clusters {input.clusters} {params.exclude} --max-clusters {params.cap} --output {output} > {log} 2>&1"
+
+
+# input / output options differ between the MEME suite tools
+MOTIF_CMD = {
+    "meme": "meme {fasta} -oc {outdir}",
+    "streme": "streme --p {fasta} --oc {outdir}",
+    "dreme": "dreme -p {fasta} -oc {outdir}",
+}
 
 
 rule motif_enrichment:
@@ -22,10 +31,11 @@ rule motif_enrichment:
     output:
         motif_enr_report="motif_enrichment/{sample}_report.txt",
     params:
-        method=P["motif_enrichment_method"],
+        cmd=lambda wc: MOTIF_CMD[P["motif_enrichment_method"]].format(
+            fasta=f"motif_enrichment/{wc.sample}_clusters_filtered.fa",
+            outdir=f"motif_enrichment/{wc.sample}_motif_enr"),
         extra=P["motif_enrichment_params"],
         fasta="motif_enrichment/{sample}_clusters_filtered.fa",
-        outdir="motif_enrichment/{sample}_motif_enr",
     threads: 1
     log:
         "logs/motif_enrichment/{sample}.log",
@@ -34,7 +44,7 @@ rule motif_enrichment:
         : > {log}
         if [ -s {input.filt_bed} ]; then
             bedtools getfasta -fi {input.genome} -bed {input.filt_bed} -s -fo {params.fasta} >> {log} 2>&1
-            {params.method} {params.fasta} -oc {params.outdir} {params.extra} >> {log} 2>&1
+            {params.cmd} {params.extra} >> {log} 2>&1
         else
             echo "{input.filt_bed} is empty, motif enrichment skipped" >> {log}
         fi

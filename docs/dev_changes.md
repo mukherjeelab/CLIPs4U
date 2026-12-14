@@ -812,7 +812,7 @@ ZFP36 (SRR1046759, 3'UTR / ARE binder) on the extended reference `none`, same se
   slack stays opt-in (Phase 4.5). This run predates the budget fix of the slack (d96140e: short reads whose
   1-mismatch contig hit exceeds the length budget were dropped instead of staying on the genome).
 * **MEME is now the slowest step**: on conv.-aware runs (5–5.5k filtered clusters, 2–3x the default) it takes
-  2–4 h single-threaded, longer than the alignment. To do for Phase 5: cap the MEME input (e.g. top N clusters
+  2–4 h single-threaded, longer than the alignment (fixed in Phase 6.0: STREME default). To do for Phase 5: cap the MEME input (e.g. top N clusters
   by read count) or use STREME (`motif_enrichment_method: streme`).
 
 ### 4.5 Default strategy (decision)
@@ -953,6 +953,27 @@ Conclusions:
 * Default stays `peak_caller: paralyzer` (unchanged results, small-RNA friendly); `both` is recommended when
   the consensus or the extra mRNA sites are wanted (the `both` clusters are the most motif-rich set).
   Revisit in Phase 6 with the PCLIPtools datasets (MATR3, DHX36, HNRNPK).
+
+## Phase 6 – Benchmark
+
+### 6.0 Motif search: STREME default, input cap
+MEME took 2–4 h per run on all filtered clusters, too slow for the benchmark (~20 datasets x callers).
+ZFP36 (`peak_caller: both` run, 5,520 filtered clusters outside tRNA / rRNA):
+
+| method | input | time | top motifs |
+|---|---|---|---|
+| STREME `--rna --minw 4 --maxw 12` | all 5,520 | 8 s | 1: HHHHUAUUUAU, 2: CHAAUA |
+| STREME | top 1,000 by reads | 4 s | 1: UAUUUAUK, 2: UUUUAAAKUAA |
+| MEME `-dna -mod anr -evt 0.05 -minw 3` | top 1,000 | 575 s | 1: GRTGATSATSATS… (repeat), 2: GC-rich, 3: …TATTTATD |
+
+* `motif_enrichment_method` default `streme` (was `meme`); `--rna` = given strand only, the clusters are
+  extracted strand-specifically (`bedtools getfasta -s`).
+* `motif_enrichment_params` empty = per-method defaults (`DEFAULT_MOTIF_PARAMS`); before, the MEME
+  parameters were the default for every method.
+* The rule used MEME's command line for all methods (`<tool> <fasta> -oc <dir>`), so `streme` / `dreme` failed;
+  now `streme --p … --oc …`, `dreme -p … -oc …`.
+* `motif_max_clusters`: motif search on the N clusters with most reads (`motif_input_bed.py --max-clusters`);
+  empty = 1000 for MEME, all for STREME / DREME.
 
 ## 7. Known limitations / next steps
 

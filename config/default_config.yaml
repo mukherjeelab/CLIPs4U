@@ -88,6 +88,7 @@ pcliptools_min_mapq: 55 #(OPTIONAL) mismatch counting uses reads with at least t
 pcliptools_min_baseq: 20 #(OPTIONAL) minimum base quality for mismatch counting
 pcliptools_fdr: 0.05 #(OPTIONAL) Benjamini-Hochberg FDR cutoff for PCLIPtools clusters
 #motif enrichment params
-motif_enrichment_method: "meme" #(OPTIONAL), possible choices "meme", "dreme", "streme"
-motif_enrichment_params: "-dna -mod anr -evt 0.05 -minw 3" #(OPTIONAL); be aware that some prameters are specific for enrichment method chosen
+motif_enrichment_method: "streme" #(OPTIONAL), possible choices "streme" (default, fast), "meme", "dreme"
+motif_enrichment_params: "" #(OPTIONAL) method-specific; empty = defaults per method (meme "-dna -mod anr -evt 0.05 -minw 3", streme "--rna --minw 4 --maxw 12", dreme "-dna -norc")
 motif_exclude_small_rna: True #(OPTIONAL) motif enrichment on clusters outside tRNAs / rRNAs (False: all filtered clusters)
+motif_max_clusters: "" #(OPTIONAL) motif search on the N clusters with most reads (0: all); empty = 1000 for meme (run time grows steeply with input), all for streme / dreme

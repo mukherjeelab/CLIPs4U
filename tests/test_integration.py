@@ -246,7 +246,7 @@ def _r_packages_available():
     return subprocess.run(cmd, capture_output=True).returncode == 0
 
 
-@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "streme", "bedtools") and _r_packages_available()),
                     reason="full runtime environment (env.yml) not available")
 def test_full_workflow_with_annotation_and_report(tmp_path):
     """Everything in `rule all`: annotation (R), bigWigs, MEME and the HTML report."""
@@ -384,7 +384,7 @@ def test_masking_modes_move_reads_to_contigs(extended_runs):
         assert (chrom3[tyr["start0"] - 10:tyr["start0"]] == "N" * 10) == (mode == "full")
 
 
-@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "streme", "bedtools") and _r_packages_available()),
                     reason="full runtime environment (env.yml) not available")
 def test_full_workflow_with_extended_reference(tmp_path):
     """rule all with the small-RNA contigs: contig clusters are annotated from the contig GTF records."""
@@ -534,7 +534,7 @@ def test_pcliptools_end_to_end(tmp_path):
     assert all("S" not in r.cigarstring for r in used)
 
 
-@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "streme", "bedtools") and _r_packages_available()),
                     reason="full runtime environment (env.yml) not available")
 def test_both_callers_full_workflow(tmp_path):
     """peak_caller: both - PARalyzer downstream, PCLIPtools annotated separately, consensus + report."""

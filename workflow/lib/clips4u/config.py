@@ -32,6 +32,12 @@ DEFAULT_CONTIG_MISMATCH_SLACK = 0  # slack 1 cost ZFP36 24 pc genes (Phase 4.5):
 CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
 MOTIF_METHODS = ("meme", "dreme", "streme")
+# used when motif_enrichment_params is empty; sequences are RNA sense strand, so no reverse complement
+DEFAULT_MOTIF_PARAMS = {
+    "meme": "-dna -mod anr -evt 0.05 -minw 3",
+    "streme": "--rna --minw 4 --maxw 12",  # RNA alphabet: given strand only
+    "dreme": "-dna -norc",
+}
 ORGANISMS = ("hs", "mm")
 DEFAULT_GENOME_VERSION = {"hs": "50", "mm": "M39"}
 FASTQ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fastq", ".fq")
@@ -260,10 +266,20 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
         raise ConfigError("pcliptools_fdr must be in (0, 1]")
 
     # motif enrichment
-    method = (_as_str(out.get("motif_enrichment_method")) or "meme").lower()
+    method = (_as_str(out.get("motif_enrichment_method")) or "streme").lower()  # Phase 6: was meme
     if method not in MOTIF_METHODS:
         raise ConfigError(f"motif_enrichment_method must be one of {MOTIF_METHODS}, got {method!r}")
     out["motif_enrichment_method"] = method
+    if not _as_str(out.get("motif_enrichment_params")):
+        out["motif_enrichment_params"] = DEFAULT_MOTIF_PARAMS[method]
+    cap = cfg.get("motif_max_clusters")
+    try:
+        # MEME run time grows steeply with the input (ZFP36 top 1000: 10 min); STREME takes seconds
+        out["motif_max_clusters"] = (1000 if method == "meme" else 0) if cap in EMPTY else int(cap)
+    except (TypeError, ValueError):
+        raise ConfigError(f"motif_max_clusters must be an integer, got {cap!r}")
+    if out["motif_max_clusters"] < 0:
+        raise ConfigError("motif_max_clusters must be >= 0 (0: all clusters)")
 
     try:
         out["conversion_specificity_cutoff"] = float(

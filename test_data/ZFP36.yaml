@@ -94,3 +94,4 @@ pcliptools_fdr: "" #(OPTIONAL) Benjamini-Hochberg FDR cutoff for PCLIPtools clus
 motif_enrichment_method: "meme" #(OPTIONAL), possible choices "meme", "dreme", "streme"
 motif_enrichment_params: "-dna -mod anr -evt 0.05 -minw 3" #(OPTIONAL); be aware that some prameters are specific for enrichment method chosen
 motif_exclude_small_rna: True #(OPTIONAL) motif enrichment on clusters outside tRNAs / rRNAs (False: all filtered clusters)
+motif_max_clusters: "" #(OPTIONAL) motif search on the N clusters with most reads (0: all; MEME run time grows steeply with input)

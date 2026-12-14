@@ -131,6 +131,22 @@ def test_motif_input_excludes_small_rna(tmp_path):
     assert len(out.read_text().splitlines()) == len(CLUSTERS)
 
 
+def test_motif_input_max_clusters(tmp_path):
+    """Phase 6: the N clusters with most reads, in BED order."""
+    annot, _ = _annot(tmp_path)
+    bed = tmp_path / "f.bed"
+    bed.write_text("".join(f"{c[0]}\t9\t40\tG{i}.1\t60\t+\n" for i, c in enumerate(CLUSTERS)))
+    out = tmp_path / "m.bed"
+    ids = lambda: [ln.split("\t")[3] for ln in out.read_text().splitlines()]  # noqa: E731
+    assert mib.main(["--bed", str(bed), "--clusters", str(annot), "--max-clusters", "3", "--output", str(out)]) == 0
+    assert ids() == ["G0.1", "G4.1", "G8.1"]  # 50, 30, 100 reads
+    assert mib.main(["--bed", str(bed), "--clusters", str(annot), "--exclude-small-rna", "--max-clusters", "1",
+                     "--output", str(out)]) == 0
+    assert ids() == ["G8.1"]
+    assert mib.main(["--bed", str(bed), "--clusters", str(annot), "--max-clusters", "0", "--output", str(out)]) == 0
+    assert len(ids()) == len(CLUSTERS)
+
+
 def test_profiles_along_contigs(tmp_path):
     chroms = {"ext_rRNA45S": "T" * 30 + "A" * 30, "ext_tRNA-Ala-AGC-1": "TTTTAAAACCCCGGGGTTTTCCA", "chr1": "A" * 50}
     reads = [{"name": "a", "chrom": "ext_rRNA45S", "pos": 0, "seq": "TCTT" + "T" * 6},

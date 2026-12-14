@@ -79,6 +79,30 @@ def test_peak_caller(defaults, repo_dir, value, expected):
     assert normalize_config(base_cfg(defaults, peak_caller=value), repo_dir)["peak_caller"] == expected
 
 
+@pytest.mark.parametrize("method,value,expected", [("meme", "", 1000), ("streme", "", 0), ("", "", 0),
+                                                   ("meme", 0, 0), ("streme", "250", 250)])
+def test_motif_max_clusters(defaults, repo_dir, method, value, expected):
+    cfg = normalize_config(base_cfg(defaults, motif_enrichment_method=method, motif_max_clusters=value), repo_dir)
+    assert cfg["motif_max_clusters"] == expected
+    if not method:
+        assert cfg["motif_enrichment_method"] == "streme"
+
+
+@pytest.mark.parametrize("method", ["meme", "streme", "dreme"])
+def test_motif_params_default_per_method(defaults, repo_dir, method):
+    from clips4u.config import DEFAULT_MOTIF_PARAMS
+    cfg = normalize_config(base_cfg(defaults, motif_enrichment_method=method, motif_enrichment_params=""), repo_dir)
+    assert cfg["motif_enrichment_params"] == DEFAULT_MOTIF_PARAMS[method]
+    cfg = normalize_config(base_cfg(defaults, motif_enrichment_method=method, motif_enrichment_params="-x 1"), repo_dir)
+    assert cfg["motif_enrichment_params"] == "-x 1"
+
+
+@pytest.mark.parametrize("value", [-1, "many"])
+def test_motif_max_clusters_invalid(defaults, repo_dir, value):
+    with pytest.raises(ConfigError, match="motif_max_clusters"):
+        normalize_config(base_cfg(defaults, motif_max_clusters=value), repo_dir)
+
+
 @pytest.mark.parametrize("value", ["S", "s", "star", "Star", "STAR"])
 def test_star_aliases(defaults, repo_dir, value):
     assert normalize_config(base_cfg(defaults, aligner=value), repo_dir)["aligner"] == "star"
