@@ -131,11 +131,19 @@ drop everything without a gene); STAR-style MAPQ from NH so PCLIPtools keeps its
 ## Phase 6 – Benchmark ◐
 Decisions (2026-12-14): contenders CLIPs4U (`paralyzer` / `pcliptools` / `both`), upstream PCLIPtools
 (STAR + scripts), PARpipe / old `main` baseline, wavClusteR, CLIPper (omniCLIP dropped: very long runs, poor
-ncRNA peak annotation). Disk budget for benchmark data and runs: 150 GB (monitored). RBP selection guided
+ncRNA peak annotation). Disk budget for benchmark data and runs: 200 GB (monitored). RBP selection guided
 by the binding classes of Mukherjee et al. NAR 2019 plus newer replicated datasets; runs of one GEO sample are
 pooled as one replicate; short-read (32 nt) parameters tuned rather than defaults only; validation by matched
 knockdown / knockout RNA-seq (arrays only as fallback). Outcome includes preset configs per RBP type
 (e.g. mRNA 3'UTR binder, intronic, small-RNA binder, AGO/miRNA).
+Paired-end datasets are included using only the sense (RNA-sequence) read. Deep libraries run both in
+full and subsampled (~50 M reads).
+Core set (2026-12-14): PUM2, QKI, IGF2BP1 (+6SG, G>A), AGO2 (+miR-7 / miR-124) (Hafner 2010, GSE21578);
+DND1 / NANOS3 + background CLIPs (GSE308000); ELAVL1 THP-1 (GSE157052); ZMAT3 (GSE150715, KD GSE150717);
+HDLBP (GSE148259, KO GSE148258); DDX3X (GSE125114); AGO2 fPAR-CLIP (GSE163925); NOP58 / FBL and EIF3
+(Mukherjee 2019); ZC3H18 (GSE271488, PE) and FUBP1 (GSE294793, PE); MATR3, DHX36, HNRNPK (PCLIPtools);
+ZFP36, La/SSB. PUM knockdown RNA-seq: GSE95412 (HEK293), GSE159510 (HCT116). Optional: SCAF4/8, PKM2,
+YB-1, CPEB4, IGF2BP2/3, AGO1/3/4, TNRC6.
 Datasets: PCLIPtools paper (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
 Hafner 2010 GSE21578 (PUM2, QKI, IGF2BP1–3, AGO1–4, TNRC6A–C; 32 nt GAII; matched HEK293 GPL570
 knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
