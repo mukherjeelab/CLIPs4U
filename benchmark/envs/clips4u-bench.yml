@@ -1,0 +1,44 @@
+# Phase 6 benchmark tools (not needed by the workflow itself).
+#   conda env create -f benchmark/envs/clips4u-bench.yml
+#   conda run -n clips4u-bench Rscript benchmark/envs/install_wavclusterr.R
+name: clips4u-bench
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - pandas
+  - numpy
+  - scipy
+  - pysam
+  # downloads, read handling
+  - sra-tools>=3.1
+  - pigz
+  - seqkit
+  - cutadapt
+  # RNA-seq validation (stream: download -> quantify -> delete FASTQ)
+  - salmon>=1.10
+  # upstream PCLIPtools (pcliptools-align / -cluster: STAR, samtools, bedtools, GNU parallel, awk, R + dplyr)
+  - star=2.7.11b
+  - samtools>=1.20
+  - bedtools>=2.31
+  - parallel
+  - gawk
+  - ucsc-bedgraphtobigwig
+  - r-base=4.4
+  - r-dplyr
+  - r-biocmanager
+  # wavClusteR dependencies (wavClusteR itself from Bioconductor, install_wavclusterr.R)
+  - bioconductor-genomicranges
+  - bioconductor-rsamtools
+  - bioconductor-biostrings
+  - bioconductor-genomicfeatures
+  - bioconductor-rtracklayer
+  - bioconductor-txdbmaker
+  - r-foreach
+  - r-domc
+  - r-ggplot2
+  - r-hmisc
+  - r-mclust
+  - r-seqinr
+  - r-stringr
