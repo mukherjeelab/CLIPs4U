@@ -140,10 +140,16 @@ Paired-end datasets are included using only the sense (RNA-sequence) read. Deep 
 full and subsampled (~50 M reads).
 Core set (2026-12-14): PUM2, QKI, IGF2BP1 (+6SG, G>A), AGO2 (+miR-7 / miR-124) (Hafner 2010, GSE21578);
 DND1 / NANOS3 + background CLIPs (GSE308000); ELAVL1 THP-1 (GSE157052); ZMAT3 (GSE150715, KD GSE150717);
-HDLBP (GSE148259, KO GSE148258); DDX3X (GSE125114); AGO2 fPAR-CLIP (GSE163925); NOP58 / FBL and EIF3
-(Mukherjee 2019); ZC3H18 (GSE271488, PE) and FUBP1 (GSE294793, PE); MATR3, DHX36, HNRNPK (PCLIPtools);
+HDLBP (GSE148259, KO GSE148258); DDX3X (GSE125114); AGO2 fPAR-CLIP (GSE163925); NOP58 / FBL and EIF3B
+(Mukherjee 2019); FUBP1 (GSE294793, PE); MATR3, DHX36, HNRNPK (PCLIPtools);
 ZFP36, La/SSB. PUM knockdown RNA-seq: GSE95412 (HEK293), GSE159510 (HCT116). Optional: SCAF4/8, PKM2,
 YB-1, CPEB4, IGF2BP2/3, AGO1/3/4, TNRC6.
+Manifests: `benchmark/datasets/` (verified accessions, NOTES.md). Data handling (2026-12-14): RNA-seq streamed
+(download -> salmon -> delete FASTQ); PAR-CLIP processed dataset by dataset, raw FASTQ and intermediate BAMs
+deleted after all callers ran (final CLIPs4U BAM and tables kept). Dropped: ZC3H18 (IP RNA sequenced as
+RNA-seq, no crosslink-site read ends), EIF3A/D/G bands (one anti-eIF3b IP; EIF3B kept), ZMAT3 KD Nutlin arm
+(DMSO only), ELAVL1 THP-1 RNA-seq (not a KO; KO = SLAM-seq). Tools: envs `clips4u-bench` (SRA, salmon, STAR,
+upstream PCLIPtools, wavClusteR) and `clips4u-clipper` (`benchmark/envs/`).
 Datasets: PCLIPtools paper (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
 Hafner 2010 GSE21578 (PUM2, QKI, IGF2BP1–3, AGO1–4, TNRC6A–C; 32 nt GAII; matched HEK293 GPL570
 knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).

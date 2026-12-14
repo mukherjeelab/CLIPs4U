@@ -1,3 +1,10 @@
+## Selection (2026-12-14)
+Used: everything in the manifests except ZC3H18 (GSE271488; IP RNA sequenced as stranded RNA-seq, read ends
+are not crosslink sites), EIF3A / EIF3D / EIF3G (same anti-eIF3b IP, other gel bands; EIF3B kept), the
+ZMAT3 KD Nutlin samples (GSE150717, DMSO arm only) and the ELAVL1 THP-1 RNA-seq (GSE157052, parental cells,
+not a KO; the ELAVL1 KO is the SLAM-seq set). Disk: RNA-seq streamed (download -> salmon -> delete),
+PAR-CLIP raw FASTQ deleted per dataset after all callers ran; budget 200 GB for /DATA/CLIPs4U_runs.
+
 # Benchmark dataset manifest: notes
 
 Built 2026-12-14 from metadata only (no FASTQ/SRA downloaded). The sources were GEO text records (series and every GSM in full view), NCBI SRA runinfo for each SRX, and ENA `filereport` for each SRA study (fastq_bytes). Each run's ENA read_count and layout match NCBI. Each run's ENA sample_alias matches its GSM, except FUBP1, where the alias is empty in ENA.
