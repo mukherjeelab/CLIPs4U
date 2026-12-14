@@ -1,6 +1,7 @@
 # CLIPper (Yeo lab, github.com/YeoLab/clipper); own env: it needs old numpy / HTSeq pins.
 # The bioconda "clipper" package is an unrelated crystallography library.
-#   conda env create -f benchmark/envs/clips4u-clipper.yml
+#   conda env create -f benchmark/envs/clips4u-clipper.yml && bash benchmark/envs/install_clipper.sh
+# Containers (brianyee/clipper) need unprivileged user namespaces / docker group, not available here.
 name: clips4u-clipper
 channels:
   - conda-forge
@@ -18,6 +19,6 @@ dependencies:
   - htseq=0.11.3
   - bedtools=2.29
   - samtools
-  - setuptools_git
   - pip:
-      - git+https://github.com/YeoLab/clipper.git
+      - setuptools_git
+# then: bash benchmark/envs/install_clipper.sh (CLIPper @ 8bbc3db with the PyInit_peaks fix)
