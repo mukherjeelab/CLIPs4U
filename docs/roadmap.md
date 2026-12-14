@@ -131,8 +131,11 @@ drop everything without a gene); STAR-style MAPQ from NH so PCLIPtools keeps its
 ## Phase 6 – Benchmark ◐
 Decisions (2026-12-14): contenders CLIPs4U (`paralyzer` / `pcliptools` / `both`), upstream PCLIPtools
 (STAR + scripts), PARpipe / old `main` baseline, wavClusteR, CLIPper (omniCLIP dropped: very long runs, poor
-ncRNA peak annotation). Disk budget for benchmark data and runs: 150 GB (monitored). Hafner 2010 subset to
-be discussed before running; knockdown data matched to the chosen RBPs.
+ncRNA peak annotation). Disk budget for benchmark data and runs: 150 GB (monitored). RBP selection guided
+by the binding classes of Mukherjee et al. NAR 2019 plus newer replicated datasets; runs of one GEO sample are
+pooled as one replicate; short-read (32 nt) parameters tuned rather than defaults only; validation by matched
+knockdown / knockout RNA-seq (arrays only as fallback). Outcome includes preset configs per RBP type
+(e.g. mRNA 3'UTR binder, intronic, small-RNA binder, AGO/miRNA).
 Datasets: PCLIPtools paper (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
 Hafner 2010 GSE21578 (PUM2, QKI, IGF2BP1–3, AGO1–4, TNRC6A–C; 32 nt GAII; matched HEK293 GPL570
 knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
@@ -145,7 +148,10 @@ knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
 5. ☐ Replicate reproducibility (MATR3, Hafner replicates).
 6. ☐ Depth robustness (10–75 % down-sampling).
 7. ☐ Runtime / memory.
-8. ☐ Write-up; final default peak caller.
+8. ☐ Short-read parameter tuning (Hafner 2010, 32 nt: mismatch budget, minimum length, multimappers).
+9. ☐ AGO / miRNA settings (miRNA-locus clusters reported separately, seed-match scoring with HEK293 miRNA
+   expression) and preset configs per RBP type (`config/presets/`).
+10. ☐ Write-up; final default peak caller.
 
 ## Phase 7 – Publication readiness ☐
 CI (GitHub Actions), per-rule conda environments / containers, replicate handling, faster motif analysis
