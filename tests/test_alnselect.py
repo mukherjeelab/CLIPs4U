@@ -99,6 +99,7 @@ def test_select_best_stratum_multimappers_and_reproducible_choice():
     one_mm = seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", pos=700)
     keep = select(exact + [one_mm], Policy(), st)
     assert keep.reference_start in (100, 300, 500) and keep.get_tag("NH") == 3
+    assert keep.mapping_quality == 1  # STAR convention (PCLIPtools keeps MAPQ >= 55)
     assert not keep.is_secondary
     again = select([seg(pos=p) for p in (100, 300, 500)] + [one_mm], Policy(), Counter())
     assert again.reference_start == keep.reference_start  # same read name -> same choice
@@ -112,6 +113,7 @@ def test_select_best_stratum_multimappers_and_reproducible_choice():
     # a unique best hit beats more distant hits; mismatched-only reads in a lower stratum
     best = select([one_mm, seg(pos=900)], Policy(), Counter())
     assert best.reference_start == 900 and best.get_tag("NH") == 1
+    assert best.mapping_quality == 255
 
 
 def test_select_counts_unaligned_and_rejected():
@@ -136,6 +138,7 @@ def test_script_end_to_end(tmp_path):
     assert sa.main(["--input", str(sam), "--output", str(outp), "--stats", str(stats)]) == 0
     kept = {r.query_name: r for r in pysam.AlignmentFile(str(outp))}
     assert set(kept) == {"u1", "m1"} and kept["m1"].get_tag("NH") == 2
+    assert kept["m1"].mapping_quality == 3 and kept["u1"].mapping_quality == 255
     st = dict(line.split("\t") for line in stats.read_text().splitlines())
     assert st["reads"] == "4"
     assert st["aligned"] == "2" and st["rejected_soft_clip"] == "1" and st["unaligned"] == "1"
@@ -199,6 +202,7 @@ def test_prefer_contigs():
     st = Counter()
     keep = select(hits, Policy(**pol, prefer_prefix="ext_"), st)
     assert keep.reference_name == "ext_tRNA-X" and keep.get_tag("NH") == 1 and st["assigned_to_contig"] == 1
+    assert keep.mapping_quality == 255  # unique on the contig
     # a contig hit outside the best stratum does not win (pre-tRNA read matching only the genomic locus)
     pre = [seg(pos=100), seg(seq="ACGTTCGTACGTACGTACGT", md="4A15", ref="ext_tRNA-X", pos=5)]
     assert select(pre, Policy(**pol, prefer_prefix="ext_"), Counter()).reference_name == "c1"
@@ -277,3 +281,8 @@ def test_script_threads_give_identical_output(tmp_path):
                         "--conversion", "T>C", "--max-conversions", "1"]) == 0
         res[threads] = (o.read_text(), st.read_text())
     assert res["1"] == res["3"] and "ext_tRNA-X" in res["1"][0]
+
+
+def test_mapq_for():
+    from clips4u.alnselect import mapq_for
+    assert [mapq_for(n) for n in (1, 2, 3, 4, 5, 10)] == [255, 3, 1, 1, 0, 0]

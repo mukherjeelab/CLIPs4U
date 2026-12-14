@@ -496,3 +496,63 @@ def test_identical_contigs_with_new_timestamp_do_not_rebuild_indexes(extended_ru
     res = run(runs["none"], conf, ["stats/siteA_clusters_conv_stats.tsv"], "--dry-run")
     assert res.returncode == 0, res.stderr
     assert "Nothing to be done" in res.stdout + res.stderr, res.stdout[-3000:]
+
+
+def _pcliptools_project(tmp_path, caller):
+    """Small-RNA project with the shipped (Phase 4.5) alignment defaults and the given peak caller."""
+    info = make_project(str(tmp_path), samples=("siteA",), small_rna=True)
+    cfg = yaml.safe_load(open(info["config"]))
+    for key in ("conversion_aware", "multimapper_assignment"):
+        cfg.pop(key)
+    cfg["peak_caller"] = caller
+    yaml.safe_dump(cfg, open(info["config"], "w"))
+    return info
+
+
+@pytest.mark.skipif(not have_tools(*CORE_TOOLS, "bowtie"), reason="bioinformatics tools not on PATH")
+def test_pcliptools_end_to_end(tmp_path):
+    """peak_caller: pcliptools - clusters at the planted sites, PARalyzer not run, MAPQ from NH."""
+    info = _pcliptools_project(tmp_path, "pcliptools")
+    res = run(info["work"], info["config"], ["stats/siteA_clusters_conv_stats.tsv"])
+    assert res.returncode == 0, res.stderr[-5000:]
+    work = info["work"]
+    assert not os.path.exists(os.path.join(work, "PARalyzer", "siteA.clusters"))
+    clusters = list(csv.DictReader(open(os.path.join(work, "pcliptools", "siteA.clusters"))))
+    # site 0 lies in a planted tRNA gene: with the extended reference its reads go to the mature contig
+    for chrom, centre, strand in info["sites"][1:]:
+        assert any(c["Chromosome"] == chrom and c["Strand"] == strand
+                   and int(c["ClusterStart"]) - 40 <= centre <= int(c["ClusterEnd"]) + 40 for c in clusters), \
+            (chrom, centre, strand)
+    contigs = {c["Chromosome"] for c in clusters}
+    assert {"ext_tRNA-Leu-CAG-1", "ext_tRNA-Ala-AGC-1"} <= contigs, contigs
+    stats = list(csv.DictReader(open(os.path.join(work, "stats", "siteA_clusters_conv_stats.tsv")), delimiter="\t"))
+    assert len(stats) == len(clusters)
+    summary = json.load(open(os.path.join(work, "pcliptools", "siteA.summary.json")))
+    assert summary["clusters"] == len(clusters) and summary["read_groups_tested"] >= len(clusters)
+    used = pysam.AlignmentFile(os.path.join(work, "pcliptools", "siteA_PCLIPtools_Utilized.bam"))
+    assert all(r.mapping_quality >= 55 and r.get_tag("NH") == 1 for r in used)
+    assert all("S" not in r.cigarstring for r in used)
+
+
+@pytest.mark.skipif(not (have_tools(*CORE_TOOLS, "bowtie", "bamCoverage", "meme", "bedtools") and _r_packages_available()),
+                    reason="full runtime environment (env.yml) not available")
+def test_both_callers_full_workflow(tmp_path):
+    """peak_caller: both - PARalyzer downstream, PCLIPtools annotated separately, consensus + report."""
+    info = _pcliptools_project(tmp_path, "both")
+    res = run(info["work"], info["config"], [])
+    assert res.returncode == 0, res.stderr[-8000:]
+    work = info["work"]
+    cons = list(csv.DictReader(open(os.path.join(work, "annot", "siteA_consensus_clusters.tsv")), delimiter="\t"))
+    called = {r["called_by"] for r in cons}
+    assert "both" in called
+    n_par = sum(int(r["n_paralyzer"]) for r in cons)
+    n_pcl = sum(int(r["n_pcliptools"]) for r in cons)
+    assert n_par == len(list(csv.DictReader(open(os.path.join(work, "annot", "siteA_clusters_annotated.tsv")),
+                                            delimiter="\t")))
+    assert n_pcl == len(list(csv.DictReader(open(os.path.join(work, "annot", "siteA_pcliptools_clusters_annotated.tsv")),
+                                            delimiter="\t")))
+    bed = open(os.path.join(work, "genome_viewer_files", "siteA_consensus_both.bed")).read().splitlines()
+    assert len(bed) == sum(r["called_by"] == "both" for r in cons)
+    report = open(os.path.join(work, "final_report.html")).read()
+    assert "Quitting from" not in report and "## Error" not in report
+    assert "PARalyzer vs PCLIPtools" in report

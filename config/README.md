@@ -9,6 +9,7 @@ New keys on the `dev` branch:
 * `samplesheet` - TSV/CSV file with columns `sample` and `fastq`; alternative to `input_files`
 * `resources_dir` - where downloaded genomes/annotations and aligner indexes are stored and reused (default `CLIPs4U/resources`)
 * `conversion_specificity_cutoff` - threshold used for the `*_filtered` cluster files and bigWigs (default `0.6`)
+* `peak_caller` - `paralyzer` (default), `pcliptools` or `both` (Phase 5, see below)
 
 **NOTE:** when you do not provide path to your input file(s), CLIPs4U uses all FASTQ files (`.fq`, `.fq.gz`, `.fastq`, `.fastq.gz`) in the working directory; if there are none, it runs with the test dataset (ZFP36.fq.gz) and prints a warning. Sample names are the file names without the FASTQ extension.
 
@@ -168,6 +169,30 @@ Section from default config is shown below.
     'ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL' : 2, #only valid when signal_extension : 'ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL'
     'use_pcr_duplicates' : False, #(OPTIONAL) change to True to force PARalyzer to treat pcr duplicates as individual reads (will increase number of clusters, but also false positives)
 ```
+**Peak caller (Phase 5).** `peak_caller` selects how clusters are called from the aligned reads:
+`paralyzer` (default), `pcliptools` or `both`. `pcliptools` is a Python port of the PCLIPtools method
+(Polash & Hafner, NAR 2026; `pcliptools-cluster` v0.7.3, gives identical statistics): regions covered by at
+least `pcliptools_min_depth` reads are cut into `pcliptools_min_width`–`pcliptools_max_width` nt read groups,
+and each group's T>C count is tested (one-sided Poisson) against the sample's non-T>C mismatch rate;
+groups with Benjamini-Hochberg FDR <= `pcliptools_fdr` are clusters. Mismatches are counted only in reads
+with MAPQ >= `pcliptools_min_mapq` (the selection step gives unique reads MAPQ 255 and multimappers 3 / 1 / 0
+as STAR does, so by default only unique reads count, including reads assigned to a single contig).
+With `pcliptools` its clusters go through the usual downstream steps (`pcliptools/<sample>.clusters`,
+PARalyzer-compatible); with `both` the downstream steps use PARalyzer and the PCLIPtools clusters are
+annotated separately (`annot/<sample>_pcliptools_clusters_annotated.tsv`) and merged with PARalyzer's
+into `annot/<sample>_consensus_clusters.tsv` (clusters overlapping on the same strand; column `called_by`:
+`both` / `paralyzer` / `pcliptools`, statistics of both callers) and
+`genome_viewer_files/<sample>_consensus_both.bed`. The report then has a "PARalyzer vs PCLIPtools" section.
+```
+    'peak_caller' : "paralyzer", #(OPTIONAL) "paralyzer", "pcliptools" or "both"
+    'pcliptools_min_depth' : 3, #(OPTIONAL)
+    'pcliptools_min_width' : 11, #(OPTIONAL)
+    'pcliptools_max_width' : 50, #(OPTIONAL)
+    'pcliptools_min_mapq' : 55, #(OPTIONAL)
+    'pcliptools_min_baseq' : 20, #(OPTIONAL)
+    'pcliptools_fdr' : 0.05, #(OPTIONAL)
+```
+
 The last section contains motif enrichment parameters. Motif enrichmantis performed by one of the tools from [MEME](https://meme-suite.org/meme/). Default value for `motif_enrichment_method` is [meme](https://meme-suite.org/meme/tools/meme), user can also choose [dreme](https://meme-suite.org/meme/doc/dreme-tutorial.html) or [streme](https://meme-suite.org/meme/doc/streme-tutorial.html). `motif_enrichment_params` field should be filled with parameters specific for selected method.
 
 **NOTE:** For motif enrichment analysis keep alphabet as `-dna`. Do not switch it to `-rna`. Final motifs will be changed to RNA alphabet automatically in the next steps.

@@ -79,6 +79,14 @@ signal_extension: "EXTEND_BY_READ" ##(OPTIONAL) one of 'EXTEND_BY_READ', 'HAFNER
 ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL: 2 #only valid when signal_extension : 'ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL'
 use_pcr_duplicates: False #(OPTIONAL) change to True to force PARalyzer to treat pcr duplicates as individual reads (will increase number of clusters, but also false positives)
 conversion_specificity_cutoff: 0.6 #(OPTIONAL) clusters with conversion specificity above this value are kept in *_filtered files
+#peak caller (Phase 5)
+peak_caller: "paralyzer" #(OPTIONAL) "paralyzer", "pcliptools" (PCLIPtools method, Polash & Hafner NAR 2026: Poisson test of T>C against the non-T>C mismatch rate in 11-50 nt read groups) or "both" (downstream on PARalyzer + consensus table annot/<sample>_consensus_clusters.tsv)
+pcliptools_min_depth: 3 #(OPTIONAL) read groups: positions covered by at least this many reads
+pcliptools_min_width: 11 #(OPTIONAL) read groups shorter than this are dropped
+pcliptools_max_width: 50 #(OPTIONAL) covered regions are cut into windows of this width
+pcliptools_min_mapq: 55 #(OPTIONAL) mismatch counting uses reads with at least this MAPQ (the selection step gives MAPQ 255 to unique reads, 3 / 1 / 0 to multimappers, as STAR)
+pcliptools_min_baseq: 20 #(OPTIONAL) minimum base quality for mismatch counting
+pcliptools_fdr: 0.05 #(OPTIONAL) Benjamini-Hochberg FDR cutoff for PCLIPtools clusters
 #motif enrichment params
 motif_enrichment_method: "meme" #(OPTIONAL), possible choices "meme", "dreme", "streme"
 motif_enrichment_params: "-dna -mod anr -evt 0.05 -minw 3" #(OPTIONAL); be aware that some prameters are specific for enrichment method chosen

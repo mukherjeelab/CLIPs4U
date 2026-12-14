@@ -84,6 +84,16 @@ def parse_length_budget(text: str) -> tuple:
     return tuple(sorted(pairs))
 
 
+def mapq_for(n_hits: int) -> int:
+    """STAR's MAPQ convention from the number of tied best hits: 255 unique, 3 for two hits, 1 for three
+    or four, 0 above (PCLIPtools counts MAPQ >= 55, i.e. unique reads; PARalyzer ignores MAPQ)."""
+    if n_hits <= 1:
+        return 255
+    if n_hits == 2:
+        return 3
+    return 1 if n_hits <= 4 else 0
+
+
 def budget_for(length: int, budget: tuple):
     """Allowed mismatches for an aligned length (``None``: no limit; shorter than all keys: 0)."""
     if not budget:
@@ -310,8 +320,7 @@ def select(group, policy: Policy, stats: Counter):
     keep = tied[pick(group[0].query_name, len(tied))]
     keep.flag &= ~(0x100 | 0x800)  # primary, not supplementary
     keep.set_tag("NH", len(tied), "i")
-    if keep.mapping_quality == 0 and len(tied) == 1:
-        keep.mapping_quality = 255
+    keep.mapping_quality = mapq_for(len(tied))
     stats["aligned"] += 1
     stats["aligned_unique" if len(tied) == 1 else "aligned_multi"] += 1
     if policy.conversion:

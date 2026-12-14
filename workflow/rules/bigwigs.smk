@@ -3,8 +3,8 @@ rule create_bigwigs:
     # --effectiveGenomeSize was dropped: it is only used for RPGC
     # normalisation, and it made custom genomes impossible.
     input:
-        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
-        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
+        bam=peak_file("bam"),
+        bai=peak_file("bam") + ".bai",
         filt_bed="genome_viewer_files/{sample}_clusters_filtered.bed",
         unfilt_bed="genome_viewer_files/{sample}_clusters_unfiltered.bed",
     output:

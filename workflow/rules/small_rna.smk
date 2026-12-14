@@ -7,8 +7,8 @@ rule small_rna_summary:
     input:
         clusters="annot/{sample}_clusters_annotated.tsv",
         stats="stats/{sample}_clusters_conv_stats.tsv",
-        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
-        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
+        bam=peak_file("bam"),
+        bai=peak_file("bam") + ".bai",
         fasta=REF["ref_fasta"],
         fai=REF["ref_fai"],
         script=os.path.join(workflow.basedir, "scripts", "small_rna_summary.py"),

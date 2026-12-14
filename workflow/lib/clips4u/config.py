@@ -27,6 +27,7 @@ MULTIMAPPER_ASSIGNMENTS = ("random", "prefer_contigs")
 #: budget for every conversion-aware aligner, contig preference (+ slack) with the extended reference
 CONVERSION_AWARE_BY_DEFAULT = ("bowtie",)
 DEFAULT_LENGTH_BUDGET = "15:0,20:2,26:3"
+PEAK_CALLERS = ("paralyzer", "pcliptools", "both")
 DEFAULT_CONTIG_MISMATCH_SLACK = 0  # slack 1 cost ZFP36 24 pc genes (Phase 4.5): opt-in
 CONVERSIONS = ("T>C", "G>A")
 SIGNAL_EXTENSIONS = ("EXTEND_BY_READ", "HAFNER_APPROACH", "ADDITIONAL_NUCLEOTIDES_BEYOND_SIGNAL")
@@ -232,6 +233,31 @@ def normalize_config(cfg: Mapping[str, Any], repo_dir: str) -> dict:
     if ext not in SIGNAL_EXTENSIONS:
         raise ConfigError(f"signal_extension must be one of {SIGNAL_EXTENSIONS}, got {ext!r}")
     out["signal_extension"] = ext
+
+    # peak caller (Phase 5): PARalyzer, PCLIPtools method (clips4u.pcliptools) or both
+    caller = (_as_str(out.get("peak_caller")) or "paralyzer").strip().lower()
+    if caller not in PEAK_CALLERS:
+        raise ConfigError(f"peak_caller must be one of {PEAK_CALLERS}, got {caller!r}")
+    out["peak_caller"] = caller
+    for key, default, low in (("pcliptools_min_depth", 3, 1), ("pcliptools_min_width", 11, 1),
+                              ("pcliptools_max_width", 50, 1), ("pcliptools_min_mapq", 55, 0),
+                              ("pcliptools_min_baseq", 20, 0)):
+        value = cfg.get(key)
+        try:
+            out[key] = default if value in EMPTY else int(value)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{key} must be an integer, got {value!r}")
+        if out[key] < low:
+            raise ConfigError(f"{key} must be >= {low}")
+    if out["pcliptools_min_width"] > out["pcliptools_max_width"]:
+        raise ConfigError("pcliptools_min_width must not exceed pcliptools_max_width")
+    try:
+        fdr = cfg.get("pcliptools_fdr")
+        out["pcliptools_fdr"] = 0.05 if fdr in EMPTY else float(fdr)
+    except (TypeError, ValueError):
+        raise ConfigError(f"pcliptools_fdr must be a number, got {cfg.get('pcliptools_fdr')!r}")
+    if not 0 < out["pcliptools_fdr"] <= 1:
+        raise ConfigError("pcliptools_fdr must be in (0, 1]")
 
     # motif enrichment
     method = (_as_str(out.get("motif_enrichment_method")) or "meme").lower()

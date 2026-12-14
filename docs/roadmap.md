@@ -1,6 +1,6 @@
 # CLIPs4U development roadmap
 
-Status as of 2026-12-09. Work happens on the local `dev` branch (not pushed yet).
+Status as of 2026-12-14. Work happens on the local `dev` branch (not pushed yet).
 Each phase ends with tests (`pytest`, `pytest -m integration`) and an entry in
 [dev_changes.md](dev_changes.md).
 
@@ -107,9 +107,23 @@ Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial ma
   functional copy vs pseudogene), T>C recall, false conversions, effect on clusters; depth down-sampling.
 * Outcome: default strategy + documented alternatives.
 
-## Phase 5 – PCLIPtools integration ☐
-Polash & Hafner, NAR 2026 (gkag062). `peak_caller: paralyzer | pcliptools | both`, consensus output,
-report comparison.
+## Phase 5 – PCLIPtools integration ◐
+Polash & Hafner, NAR 2026 (gkag062), upstream v0.7.3 (github.com/paulahsan/pcliptools @ c0dd53a, CC0).
+`peak_caller: paralyzer | pcliptools | both`. Decisions (2026-12-14): Python reimplementation of the
+cluster caller instead of wrapping the Bash/R scripts (upstream annotation needs Ensembl `gene_biotype`,
+the reverse-strand `tr` complements chromosome names (`ext_tRNA…`, `chrUn_GL…`), and "confident" clusters
+drop everything without a gene); STAR-style MAPQ from NH so PCLIPtools keeps its unique-reads semantics;
+`both` = union with a caller flag.
+1. ☑ Caller `clips4u/pcliptools.py`: mpileup-equivalent T>C / non-T>C counts (MAPQ ≥ 55, BQ ≥ 20,
+   primary, per strand), read groups = depth ≥ 3 regions cut into 11–50 nt windows, Poisson test against
+   the non-T>C error rate (/11), BH FDR ≤ 0.05. Test: identical statistics to the upstream script on a
+   synthetic BAM.
+2. ☑ Selection step sets MAPQ from NH (255 / 3 / 1 / 0 as STAR).
+3. ☑ Workflow: `peak_caller`, PARalyzer-compatible groups / clusters + utilized BAM, downstream
+   (conversion stats, annotation, motifs, bigWigs, small-RNA summary, report) on the selected caller.
+4. ☑ `both`: second annotation chain for PCLIPtools, consensus table (paralyzer / pcliptools / both,
+   statistics side by side), high-confidence BED, report section.
+5. ☐ ZFP36 and La/SSB: PARalyzer vs PCLIPtools vs consensus; decide the default.
 
 ## Phase 6 – Benchmark ☐
 Datasets of PCLIPtools (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,

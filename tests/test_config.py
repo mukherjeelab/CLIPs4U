@@ -69,6 +69,14 @@ def test_normalize_defaults(defaults, repo_dir):
     assert cfg["conversion_specificity_cutoff"] == 0.6
     assert cfg["annot_rank"].endswith(os.path.join("annotation", "hs", "annot_categories.txt"))
     assert cfg["resources_dir"] == os.path.join(repo_dir, "resources")
+    assert cfg["peak_caller"] == "paralyzer"
+    assert (cfg["pcliptools_min_depth"], cfg["pcliptools_min_width"], cfg["pcliptools_max_width"],
+            cfg["pcliptools_min_mapq"], cfg["pcliptools_min_baseq"], cfg["pcliptools_fdr"]) == (3, 11, 50, 55, 20, 0.05)
+
+
+@pytest.mark.parametrize("value,expected", [("", "paralyzer"), ("PCLIPtools", "pcliptools"), ("both", "both")])
+def test_peak_caller(defaults, repo_dir, value, expected):
+    assert normalize_config(base_cfg(defaults, peak_caller=value), repo_dir)["peak_caller"] == expected
 
 
 @pytest.mark.parametrize("value", ["S", "s", "star", "Star", "STAR"])
@@ -94,6 +102,8 @@ def test_five_prime_adapter_alone_is_enough(defaults, repo_dir):
 @pytest.mark.parametrize("key,value", [
     ("CONVERSION", "A>G"), ("signal_extension", "FOO"), ("motif_enrichment_method", "homer"),
     ("organism", "dm"), ("threads", "many"), ("umi", "abc"), ("threads", 0),
+    ("peak_caller", "piranha"), ("pcliptools_fdr", 0), ("pcliptools_fdr", "x"), ("pcliptools_min_depth", 0),
+    ("pcliptools_min_width", 60),
 ])
 def test_invalid_values(defaults, repo_dir, key, value):
     with pytest.raises(ConfigError):

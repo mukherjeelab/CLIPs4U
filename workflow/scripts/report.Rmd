@@ -8,6 +8,8 @@ params:
   annot: ""
   conv: ""
   motif_method: ""
+  peak_dir: "PARalyzer"
+  peak_label: "PARalyzer"
 ---
 
 ```{r setup, include=FALSE}
@@ -249,7 +251,11 @@ for (sample in samples) {
 cat("#### Summary\n")
 cat("\n")
 
-summary_df <- data.frame(`sample id` = c("raw reads", "reads with adapters", "too short reads", "passed reads", "collapsed reads", "mapped reads total", "unmapped reads total", "unmapped reads too many multimaps", "PARalyzer groups", "PARalyzer clusters"))
+peak_dir <- params$peak_dir
+peak_label <- params$peak_label
+groups_id <- paste(peak_label, "groups")
+clusters_id <- paste(peak_label, "clusters")
+summary_df <- data.frame(`sample id` = c("raw reads", "reads with adapters", "too short reads", "passed reads", "collapsed reads", "mapped reads total", "unmapped reads total", "unmapped reads too many multimaps", groups_id, clusters_id))
 for (sample in samples) {
   rr <- qc_read(paste0(qc_dir, "/", sample, "_fastqc.zip"))$basic_statistics %>%
     filter(Measure == "Total Sequences") %>% 
@@ -261,9 +267,9 @@ for (sample in samples) {
   pr <- as.numeric(system(paste("grep 'Reads written (passing filters):'", ar_path, "| sed 's/ //g' | sed 's/(/:/g' | cut -f 3 -d : | sed 's/,//g'"), intern = TRUE))
   cr_path <- paste0("reads/", sample, "_trimmed_collapsed.fa")
   cr <- as.numeric(system(paste("grep -c '^>'", cr_path), intern = TRUE))
-  gr <- read_csv(paste0("PARalyzer/", sample, ".groups")) %>%
+  gr <- read_csv(paste0(peak_dir, "/", sample, ".groups")) %>%
     nrow()
-  cl <- read_csv(paste0("PARalyzer/", sample, ".clusters")) %>%
+  cl <- read_csv(paste0(peak_dir, "/", sample, ".clusters")) %>%
     nrow()
   sel_path <- paste0("logs/align_select/", sample, ".tsv")
   if (!dir.exists("logs/star_ali") && file.exists(sel_path)) {
@@ -320,12 +326,12 @@ for (sample in samples) {
   ali_df <- summary_df %>%
     dplyr::select(c(1, all_of(sample))) %>%
     set_colnames(c("id", "counts")) %>%
-    filter(id %in% c("mapped reads total", "unmapped reads total", "unmapped reads too many multimaps", "PARalyzer groups")) %>%
+    filter(id %in% c("mapped reads total", "unmapped reads total", "unmapped reads too many multimaps", groups_id)) %>%
     mutate(fraction = counts / counts[1])
   cl_df <- summary_df %>%
     dplyr::select(c(1, all_of(sample))) %>%
     set_colnames(c("id", "counts")) %>%
-    filter(id %in% c("PARalyzer groups", "PARalyzer clusters")) %>%
+    filter(id %in% c(groups_id, clusters_id)) %>%
     mutate(fraction = counts / counts[1])
 
   # Generate plots
@@ -382,6 +388,37 @@ for (sample in samples) {
   saveRDS(cts, paste0("plots/reads_and_mapping_counts_", sample, ".rds"))
 
   saveRDS(frac, paste0("plots/reads_and_mapping_fractions_", sample, ".rds"))
+}
+```
+
+```{r caller_header, results='asis', echo=FALSE}
+has_consensus <- all(file.exists(paste0("annot/", samples, "_consensus_clusters.tsv")))
+if (has_consensus) cat("### PARalyzer vs PCLIPtools { .tabset}\n")
+```
+
+```{r caller_comparison, results='asis', echo=FALSE, warning=FALSE, message=FALSE}
+# peak_caller "both" (Phase 5): clusters of both callers merged where they overlap on the same strand;
+# downstream sections use the PARalyzer clusters, PCLIPtools clusters are annotated separately.
+if (has_consensus) {
+  for (sample in samples) {
+    cat("#### ", sample, "\n\n")
+    cons <- read_tsv(paste0("annot/", sample, "_consensus_clusters.tsv"), show_col_types = FALSE)
+    by_caller <- cons %>% dplyr::count(called_by, name = "clusters") %>%
+      mutate(fraction = round(clusters / sum(clusters), 3))
+    print(knitr::kable(by_caller, format = "html", table.attr = "class='table table-condensed'"))
+    cat("\n\n")
+    by_type <- cons %>%
+      mutate(gene_type = ifelse(is.na(gene_type) | gene_type == "", "unannotated", gene_type)) %>%
+      dplyr::count(gene_type, called_by) %>%
+      pivot_wider(names_from = called_by, values_from = n, values_fill = 0)
+    print(knitr::kable(by_type, format = "html", table.attr = "class='table table-condensed'"))
+    cat("\n\n")
+    plt <- ggbarplot(cons %>% dplyr::count(called_by), x = "called_by", y = "n", fill = "called_by",
+                     main = "Consensus clusters by caller") + rremove("legend")
+    print(plt)
+    cat("\n\nConsensus table: `annot/", sample, "_consensus_clusters.tsv`; clusters called by both: ",
+        "`genome_viewer_files/", sample, "_consensus_both.bed`\n\n", sep = "")
+  }
 }
 ```
 
@@ -604,12 +641,12 @@ for (sample in samples) {
     filter(gene_type == "protein_coding" & is.na(mRNA_region) == FALSE)
   
   if (nrow(annot_peaks) > 0) {
-    bam <- paste0("PARalyzer/", sample, "_PARalyzer_Utilized.bam")
+    bam <- paste0(params$peak_dir, "/", sample, "_", params$peak_label, "_Utilized.bam")
     write_tsv(annot_peaks %>%
             dplyr::select(c(1:3,5,6,4)),
-          "PARalyzer/tmp.bed", col_names = FALSE)
-    system(paste("bedtools intersect -abam", bam, "-b PARalyzer/tmp.bed -s > PARalyzer/tmp.bam"))
-    system("samtools index PARalyzer/tmp.bam")
+          paste0(params$peak_dir, "/tmp.bed"), col_names = FALSE)
+    system(paste0("bedtools intersect -abam ", bam, " -b ", params$peak_dir, "/tmp.bed -s > ", params$peak_dir, "/tmp.bam"))
+    system(paste0("samtools index ", params$peak_dir, "/tmp.bam"))
     annot_peaks_list <- split(annot_peaks, annot_peaks$mRNA_region)
     annot_filt <- main_annot %>%
       .[.$gene_id %in% annot_peaks$gene_id]
@@ -714,7 +751,7 @@ for (sample in samples) {
       cat("\n")
       cat("\n")
     }
-  system("rm -f PARalyzer/tmp.b*")
+  system(paste0("rm -f ", params$peak_dir, "/tmp.b*"))
   } else {
     cat("##### mRNA clusters not detected for ", sample, "\n")
   }

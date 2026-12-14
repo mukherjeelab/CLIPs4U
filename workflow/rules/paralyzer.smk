@@ -1,5 +1,21 @@
 from clips4u.paralyzer import ini_config
 
+# Peak caller whose clusters go downstream (conversion stats, annotation, motifs, bigWigs, report);
+# with peak_caller "both" that is PARalyzer, PCLIPtools gets its own annotation + consensus (pcliptools.smk).
+PEAK_PRIMARY = "pcliptools" if P["peak_caller"] == "pcliptools" else "paralyzer"
+PEAK_FILES = {
+    "paralyzer": {"dir": "PARalyzer", "label": "PARalyzer", "groups": "PARalyzer/{sample}.groups",
+                  "clusters": "PARalyzer/{sample}.clusters", "bam": "PARalyzer/{sample}_PARalyzer_Utilized.bam"},
+    "pcliptools": {"dir": "pcliptools", "label": "PCLIPtools", "groups": "pcliptools/{sample}.groups",
+                   "clusters": "pcliptools/{sample}.clusters",
+                   "bam": "pcliptools/{sample}_PCLIPtools_Utilized.bam"},
+}
+
+
+def peak_file(kind, caller=None):
+    return PEAK_FILES[caller or PEAK_PRIMARY][kind]
+
+
 
 rule prepare_paralyzer_ini:
     input:
@@ -51,10 +67,10 @@ rule sort_paralyzer_reads:
 
 rule calc_conv_stats:
     input:
-        bam="PARalyzer/{sample}_PARalyzer_Utilized.bam",
-        bai="PARalyzer/{sample}_PARalyzer_Utilized.bam.bai",
-        groups="PARalyzer/{sample}.groups",
-        clusters="PARalyzer/{sample}.clusters",
+        bam=peak_file("bam"),
+        bai=peak_file("bam") + ".bai",
+        groups=peak_file("groups"),
+        clusters=peak_file("clusters"),
         genome=REF["ref_fasta"],
         fai=REF["ref_fai"],
     output:

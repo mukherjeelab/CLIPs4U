@@ -857,6 +857,56 @@ genome). Revert the defaults with `git revert dbfde41`.
 runs produce 2x the clusters, and MEME on them takes 2–4 h single-threaded (Phase 5: cap the MEME input or use
 STREME). Set `five_prime_adapter` (adapter remnants give false T>C with conversion-aware alignment, 3.3).
 
+## Phase 5 – PCLIPtools integration
+Polash & Hafner, NAR 2026 (gkag062); upstream `pcliptools-cluster` v0.7.3
+(github.com/paulahsan/pcliptools @ c0dd53a, CC0, Bash + R).
+
+### 5.1 Caller (`workflow/lib/clips4u/pcliptools.py`, `workflow/scripts/pcliptools_call.py`)
+Python reimplementation instead of wrapping the upstream scripts, because upstream on CLIPs4U data:
+* annotation needs Ensembl `gene_biotype` (GENCODE has `gene_type`: the awk step exits);
+* the reverse strand is handled with `tr "ATCG," "TAGC."` on whole mpileup lines, which also rewrites
+  chromosome names (`ext_tRNA-Ala-AGC-1`, `chrUn_GL…`), so their minus-strand groups lose their statistics;
+* "confident" clusters also require a unique Ensembl gene (intergenic, contig and multigenic groups are dropped).
+
+Method, as upstream: per strand, mpileup-equivalent counts over primary alignments with MAPQ >= 55 and base
+quality >= 20 (depth also counts deletions and spliced gaps, as mpileup); read groups from `bedtools
+genomecov` coverage of all primary alignments (deletions do not cover) >= 3, cut into 50 nt windows from the
+region start, >= 11 nt kept, windows without T>C dropped; error rate = genome-wide non-T>C mismatches /
+depth / 11, replaced by the windows' own non-T>C rate when smaller; one-sided Poisson test
+`P(X >= T>C | coverage x rate)`, p rounded to 3 decimals, BH FDR <= 0.05. Upstream naming kept
+(`forward_rg_N` / `reverse_rg_N`, numbered over all windows incl. untested ones).
+
+Verified: on two synthetic BAMs (both strands, T>C, background mismatches, low base qualities, deletions,
+MAPQ-1 multimappers, secondary alignments, > 50 nt regions) every window, name, count, Poisson
+probability, p-value and FDR equals upstream's `readgroup-stat.tsv` (`tests/test_pcliptools.py`,
+`PCLIPTOOLS_UPSTREAM=<upstream bin/> pytest -m integration`). Differences on purpose: chromosome names are
+not complemented, `loc_T2C` counts positions (upstream counts digit runs, so 101 counts twice), `N` reference
+positions have no mismatches (upstream reuses the previous line's counts), conversion configurable
+(`G>A`). Reads count once per alignment (collapsed reads, as upstream); collapsed copy numbers only go into
+the PARalyzer-compatible `ReadCount`. Speed: 3.6 M La/SSB alignments in 4 min, 110 MB.
+
+Outputs: `pcliptools/<sample>.resulting-metrics.tsv` (upstream columns, all tested groups),
+PARalyzer-format `.groups` (all tested groups) / `.clusters` (FDR <= 0.05; 1-based inclusive, minus-strand
+sequence reverse-complemented, ModeLocation = position with most T>C), `.summary.json` (error rates).
+
+### 5.2 MAPQ from NH
+The selection step sets MAPQ as STAR (255 unique, 3 for 2 hits, 1 for 3–4, 0 above), so PCLIPtools'
+MAPQ >= 55 keeps its unique-reads semantics; reads assigned to a single contig by `prefer_contigs` are
+unique. PARalyzer ignores MAPQ (ZFP36: byte-identical clusters with all MAPQ 255 vs 0). Legacy bowtie
+(`-m`, no selection step) still writes 255 for every reported read.
+
+### 5.3 / 5.4 Workflow
+`peak_caller: paralyzer | pcliptools | both` (+ `pcliptools_*` parameters). `PEAK_FILES` / `peak_file()`
+(`rules/paralyzer.smk`) choose the groups / clusters / utilized BAM for conversion statistics, annotation,
+bigWigs, small-RNA summary and the report (`report.Rmd` takes `peak_dir` / `peak_label`). `pcliptools`:
+PARalyzer is not run. `both`: downstream on PARalyzer; PCLIPtools gets its own conversion statistics and
+annotation (`stats|annot|genome_viewer_files/<sample>_pcliptools_*`) and `consensus_clusters.py` merges both
+(chains of same-strand overlaps) into `annot/<sample>_consensus_clusters.tsv` (called_by, annotation from
+the PARalyzer member with most reads, both callers' statistics) and `<sample>_consensus_both.bed`; report
+section "PARalyzer vs PCLIPtools". Tests: config, dry-run DAGs for both modes, consensus unit tests,
+end-to-end `pcliptools` (planted sites, contig clusters, utilized reads unique) and full `both` run with
+report.
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
@@ -870,6 +920,6 @@ STREME). Set `five_prime_adapter` (adapter remnants give false T>C with conversi
   background models, alternative peak callers) are not part of this branch yet.
 * Genomic-copy masking removes pre-tRNA (leader/trailer) reads and moves 5S reads onto partial
   pseudogene copies (La/SSB, 2.8); the default is now contig preference without masking (Phase 4.5).
-* MEME takes 2–4 h on conversion-aware runs (2x the clusters); cap its input or default to STREME (Phase 5).
+* MEME takes 2–4 h on conversion-aware runs (2x the clusters); cap its input or default to STREME (Phase 7).
 * `motif_exclude_small_rna` uses the cluster's best annotation: tRNA/5S fragments inside genes are not
   excluded (could use overlap with `small_rna_regions.bed`).

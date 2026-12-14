@@ -367,3 +367,27 @@ def test_prefer_contigs_dag(project, tmp_path):
     out = res.stdout
     assert "bowtie -v 1 --best -S -k 101" in out and "--prefer-prefix ext_" in out
     assert "/ext_all_none/bowtie_index/" in out
+
+
+@pytest.mark.parametrize("caller", ["pcliptools", "both"])
+def test_peak_caller_dags(project, caller):
+    """Phase 5: PCLIPtools instead of / next to PARalyzer."""
+    work, make_config = project
+    res = snakemake(work, configfile=make_config(peak_caller=caller))
+    assert res.returncode == 0, res.stderr + res.stdout
+    counts = job_counts(res.stdout)
+    for rule in ["pcliptools_input_bam", "run_pcliptools", "pcliptools_utilized_bam", "calc_conv_stats",
+                 "annotate_groups_and_clusters", "create_bigwigs", "small_rna_summary"]:
+        assert counts.get(rule) == 2, (rule, counts)
+    out = res.stdout
+    assert "pcliptools_call.py" in out and "--min-mapq 55" in out and "--fdr 0.05" in out
+    if caller == "pcliptools":
+        for rule in ["run_paralyzer", "prepare_paralyzer_ini", "sort_paralyzer_reads", "consensus_clusters"]:
+            assert rule not in counts, (rule, counts)
+        assert "--groups pcliptools/s1.groups" in out
+        assert "pcliptools PCLIPtools" in out  # report on the PCLIPtools clusters
+    else:
+        for rule in ["run_paralyzer", "calc_conv_stats_pcliptools", "annotate_pcliptools", "consensus_clusters"]:
+            assert counts.get(rule) == 2, (rule, counts)
+        assert "--groups PARalyzer/s1.groups" in out
+        assert "PARalyzer PARalyzer" in out
