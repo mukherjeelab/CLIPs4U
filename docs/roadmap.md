@@ -107,7 +107,7 @@ Grid: {genome only, + contigs no mask, + contigs full mask, + contigs partial ma
   functional copy vs pseudogene), T>C recall, false conversions, effect on clusters; depth down-sampling.
 * Outcome: default strategy + documented alternatives.
 
-## Phase 5 – PCLIPtools integration ◐
+## Phase 5 – PCLIPtools integration ☑
 Polash & Hafner, NAR 2026 (gkag062), upstream v0.7.3 (github.com/paulahsan/pcliptools @ c0dd53a, CC0).
 `peak_caller: paralyzer | pcliptools | both`. Decisions (2026-12-14): Python reimplementation of the
 cluster caller instead of wrapping the Bash/R scripts (upstream annotation needs Ensembl `gene_biotype`,
@@ -123,7 +123,10 @@ drop everything without a gene); STAR-style MAPQ from NH so PCLIPtools keeps its
    (conversion stats, annotation, motifs, bigWigs, small-RNA summary, report) on the selected caller.
 4. ☑ `both`: second annotation chain for PCLIPtools, consensus table (paralyzer / pcliptools / both,
    statistics side by side), high-confidence BED, report section.
-5. ☐ ZFP36 and La/SSB: PARalyzer vs PCLIPtools vs consensus; decide the default.
+5. ☑ ZFP36 and La/SSB: PARalyzer vs PCLIPtools vs consensus. Default stays `paralyzer`: on ZFP36
+   PCLIPtools adds ~50 % clusters with equal ARE enrichment; on La it loses multi-copy tRNA reads
+   (unique-reads requirement) and splits small RNAs into 50 nt windows. `both` recommended for mRNA
+   binders; revisit in Phase 6 (dev_changes 5.5).
 
 ## Phase 6 – Benchmark ☐
 Datasets of PCLIPtools (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,

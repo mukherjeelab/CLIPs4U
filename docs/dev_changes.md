@@ -907,6 +907,53 @@ section "PARalyzer vs PCLIPtools". Tests: config, dry-run DAGs for both modes, c
 end-to-end `pcliptools` (planted sites, contig clusters, utilized reads unique) and full `both` run with
 report.
 
+### 5.5 PARalyzer vs PCLIPtools (ZFP36, La/SSB)
+`peak_caller: both` on the Phase 4.5 default setup (extended reference, conversion-aware bowtie, length
+budget, `prefer_contigs`); `benchmark/peak_callers/compare_callers.py` (k-mer fraction in clusters ± 10 nt,
+background = same windows shifted 300 nt downstream in transcript orientation). Runtime to the consensus
+table (no MEME): ZFP36 26 min (16 GB RSS), La/SSB 1 h 37 min.
+
+ZFP36 (ARE `TATTTAT`; PCLIPtools error rate 0.00145 vs T>C rate 0.026, 9,218 of 10,374 tested groups significant):
+
+| set | clusters | pc genes | 3'UTR | TATTTAT (shift) | ATTTA (shift) |
+|---|---|---|---|---|---|
+| PARalyzer | 6,074 | 2,618 | 2,885 | 0.204 (0.014) | 0.428 (0.099) |
+| PCLIPtools | 9,218 | 3,603 | 3,986 | 0.188 (0.012) | 0.389 (0.092) |
+| both | 4,618 | 2,287 | 2,612 | 0.219 (0.014) | 0.461 (0.102) |
+| PARalyzer only | 1,421 | 485 | 261 | 0.158 (0.014) | 0.326 (0.095) |
+| PCLIPtools only | 4,499 | 2,093 | 1,369 | 0.163 (0.011) | 0.331 (0.090) |
+
+pc genes shared / PARalyzer only / PCLIPtools only: 2,354 / 264 / 1,249. PCLIPtools-only clusters are as
+ARE-enriched over local background (~15x) as PARalyzer-only ones: the extra clusters look real.
+
+La/SSB (PCLIPtools error rate 0.0018 vs T>C 0.031, 29,077 of 37,119 tested groups significant):
+
+| set | clusters | pc genes | 3'UTR | median width | TTTT (shift) |
+|---|---|---|---|---|---|
+| PARalyzer | 24,205 | 5,139 | 1,773 | 29 | 0.254 (0.288) |
+| PCLIPtools | 29,077 | 6,129 | 2,469 | 23 | 0.218 (0.255) |
+| both | 17,004 | 4,173 | 1,317 | 31 | 0.269 (0.298) |
+| PARalyzer only | 6,933 | 1,917 | 438 | 25 | 0.228 (0.274) |
+| PCLIPtools only | 10,191 | 3,554 | 1,067 | 21 | 0.184 (0.234) |
+
+pc genes shared / PARalyzer only / PCLIPtools only: 4,408 / 731 / 1,721. No k-mer signal (La binds the
+3' oligo-U of Pol III transcripts, not an internal motif), so the La comparison rests on the small RNAs:
+* PARalyzer covers 260 tRNA contigs (19.2 M collapsed reads in clusters), PCLIPtools 234 (7.5 M): tRNA
+  isodecoder reads are multimappers (MAPQ < 55) and PCLIPtools drops them by design.
+* PARalyzer gives one cluster per small RNA (RNA5S1, VTRNA1, RNY, U6, 7SK…); PCLIPtools cuts the same
+  RNAs into 50 nt windows (e.g. 3 RNA5S1, 6 VTRNA1, 7 RN7SK clusters), which is less convenient for
+  per-RNA summaries.
+
+Conclusions:
+* PCLIPtools' test is weakly selective (non-T>C error /11 is ~18x below the T>C rate, so 78–89 % of tested
+  groups pass); in practice it calls "windows with enough reads and some T>C". On mRNA (ZFP36) this gives
+  ~50 % more clusters / ~40 % more genes with the same motif enrichment.
+* For small-RNA binders (La) the unique-reads requirement loses multi-copy tRNAs; PARalyzer (which uses
+  all assigned reads) is better suited.
+* Default stays `peak_caller: paralyzer` (unchanged results, small-RNA friendly); `both` is recommended when
+  the consensus or the extra mRNA sites are wanted (the `both` clusters are the most motif-rich set).
+  Revisit in Phase 6 with the PCLIPtools datasets (MATR3, DHX36, HNRNPK).
+
 ## 7. Known limitations / next steps
 
 * R steps are covered only by the end-to-end test (no unit tests); `annot_groups_and_clusters.R` and `report.Rmd` still rely on column positions and parse tool logs with shell commands.
