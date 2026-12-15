@@ -15,7 +15,8 @@ Steps (``all`` = fetch, detect, subsample, run, clean):
                clips4u      one Snakemake run, peak_caller both (PARalyzer, PCLIPtools port, consensus)
                pcliptools   upstream PCLIPtools (pcliptools-align: cutadapt + STAR; pcliptools-cluster)
                wavclusterr  on the CLIPs4U alignments, collapsed reads expanded
-               clipper      same expanded BAM; GFF restricted to genes with reads (same calls, faster)
+               clipper      same expanded BAM; GFF restricted to genes with >= --clipper-min-reads reads
+                            (default 10); full-depth variant only unless --clipper-all-variants
              standardised BED6 in <variant>/calls/<caller>/<sample>.bed
   clean      delete raw FASTQ, expanded and upstream BAMs, Snakemake intermediates (tables, cluster BEDs,
              PARalyzer / PCLIPtools utilized BAMs and logs kept)
@@ -423,8 +424,11 @@ def run_clipper(args, ctx, variant, s, vdir):
     for f in os.listdir(os.path.join(CLIPPER_DATA, "regions")):
         if f.startswith("GRCh38_") and not os.path.exists(os.path.join(d, "regions", f)):
             os.symlink(os.path.join(CLIPPER_DATA, "regions", f), os.path.join(d, "regions", f))
-    # genes without any read on their strand produce no CLIPper peak; dropping them only saves time
-    run(f"bedtools intersect -u -s -a {CLIPPER_DATA}/{gff} -b {bam} > {d}/{gff}",
+    # CLIPper walks every gene of its GFF (~2 h per sample genome-wide). Only genes with at least
+    # --clipper-min-reads reads on their strand are kept (CLIPper itself needs >= 3 reads to fit a section;
+    # PUM2 ran with 1, later datasets with 10)
+    run(f"bedtools intersect -c -s -a {CLIPPER_DATA}/{gff} -b {bam} | "
+        f"awk -F'\\t' -v OFS='\\t' '$10 >= {args.clipper_min_reads}' | cut -f1-9 > {d}/{gff}",
         os.path.join(vdir, "clipper", f"{s}.log"), rec(ctx, variant, s, "clipper", "clipper_genes"),
         env="clips4u-bench")
     run(f"clipper -b {bam} -s {CLIPPER_SPECIES} -o {out}.tmp --datadir {d} --processors {ctx['threads']} "
@@ -506,6 +510,8 @@ def step_run(args, ds, ctx):
             for caller, fn in (("pcliptools", lambda: run_pcliptools_upstream(args, ctx, variant, s, fq, vdir)),
                                ("wavclusterr", lambda: run_wavclusterr(args, ctx, variant, s, vdir)),
                                ("clipper", lambda: run_clipper(args, ctx, variant, s, vdir))):
+                if caller == "clipper" and variant != "full" and not args.clipper_all_variants:
+                    continue  # CLIPper is the slowest caller: full depth only
                 if caller in callers:
                     try:
                         fn()
@@ -552,6 +558,10 @@ def main():
     ap.add_argument("--variant", action="append", help="only this variant (full / sub50M); repeatable")
     ap.add_argument("--deep", type=int, default=60_000_000, help="samples above this also run subsampled")
     ap.add_argument("--sub", type=int, default=50_000_000, help="subsample size")
+    ap.add_argument("--clipper-min-reads", type=int, default=10,
+                    help="CLIPper runs on genes with at least this many reads on their strand")
+    ap.add_argument("--clipper-all-variants", action="store_true",
+                    help="also run CLIPper on subsampled variants (default: full depth only)")
     ap.add_argument("--probe", type=int, default=200_000, help="reads streamed for detect without a download")
     args = ap.parse_args()
     for ds in args.datasets:
