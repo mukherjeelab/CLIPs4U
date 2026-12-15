@@ -18,8 +18,8 @@ Steps (``all`` = fetch, detect, subsample, run, clean):
                clipper      same expanded BAM; GFF restricted to genes with >= --clipper-min-reads reads
                             (default 10); full-depth variant only unless --clipper-all-variants
              standardised BED6 in <variant>/calls/<caller>/<sample>.bed
-  clean      delete raw FASTQ, expanded and upstream BAMs, Snakemake intermediates (tables, cluster BEDs,
-             PARalyzer / PCLIPtools utilized BAMs and logs kept)
+  clean      delete raw FASTQ, expanded BAM, Snakemake intermediates (tables, cluster BEDs, PARalyzer /
+             PCLIPtools utilized BAMs, upstream PCLIPtools STAR BAM and logs kept)
 
 Every command is timed with GNU time (wall clock, max RSS) into <dataset>/resources.tsv together with the
 disk use of the benchmark directory afterwards. Before downloads and runs the total use of --runs-root is
@@ -540,7 +540,7 @@ def step_clean(args, ds, ctx):
         if os.path.isdir(up):
             for s in os.listdir(up):
                 for f in os.listdir(os.path.join(up, s)):
-                    if f.endswith((".bam", ".bai", ".fa.gz", ".bedg.gz")):
+                    if f.endswith((".fa.gz", ".bedg.gz")):  # STAR BAM kept (alignment analyses for the paper)
                         os.remove(os.path.join(up, s, f))
     shutil.rmtree(os.path.join(ctx["dir"], "raw"), ignore_errors=True)
     log(f"clean: {before / 1e9:.1f} -> {du_bytes(ctx['dir']) / 1e9:.1f} GB", ctx["dir"])

@@ -168,3 +168,14 @@ Sense-read convention: on single-end small-RNA ligation libraries (Hafner/Tuschl
   - GSE125114: Landthaler/Floor.
   - GSE148259: Landthaler lab.
 - **Unavailable**: nothing. Every listed accession resolved, and all 165 runs have ENA FASTQ.
+
+## Upstream PCLIPtools STAR BAMs (2026-12-15)
+Kept by the benchmark cleanup from HAFNER2010_IGF2BP1 on (`<dataset>/full/pcliptools_upstream/<sample>/<sample>.bam`),
+for alignment analyses in the paper (e.g. QKI: 1,739 of 5,318 upstream calls intergenic, 570 antisense to genes, with
+twice as many non-T>C mismatches as T>C, low depth; suspected STAR placements of 32-nt reads with up to 4 mismatches).
+**Deleted for HAFNER2010_PUM2 and HAFNER2010_QKI** (old cleanup). Recreate when needed (STAR `--runRNGseed 123`,
+deterministic; check that `readgroup-stat.tsv` is identical to the kept one):
+    python benchmark/run_benchmark.py fetch HAFNER2010_QKI
+    mv <dataset>/full/pcliptools_upstream/<sample> <sample>.old
+    python benchmark/run_benchmark.py run HAFNER2010_QKI --callers pcliptools
+    python benchmark/run_benchmark.py clean HAFNER2010_QKI
