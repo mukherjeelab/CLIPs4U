@@ -2,7 +2,7 @@
 """Knockdown validation of call sets (Phase 6 item 4; env clips4u-bench).
 
     python benchmark/knockdown_validation.py --de <rnaseq_dir>/de_<perturbation>.tsv \\
-        --dataset-dir <bench>/<PAR-CLIP dataset> --sample <GSM> [--region 3UTR] [--direction up]
+        --dataset-dir <bench>/<PAR-CLIP dataset> --sample <GSM> [--region 3UTR]
 
 Targets of a caller = genes whose canonical transcript contains >= 1 call midpoint in --region (3UTR, CDS,
 5UTR, exonic = any of these, intron, any). Genes are those tested by DESeq2 with baseMean >= --min-basemean;
@@ -10,11 +10,12 @@ gene types restricted to protein_coding unless --all-types. Background = tested 
 caller anywhere in the gene (same background for every caller), matched to each caller's targets by
 expression (baseMean deciles; background resampled to the targets' decile distribution).
 
-Per caller: targets, median log2FC (apeglm-shrunk) of targets and of matched background, delta, one-sided
-Mann-Whitney p (targets shifted in --direction; PUM / ZFP36 knockdown: up, as the RBP represses),
-% targets significantly changed in --direction (padj < 0.05) vs background, delta by sites per gene (1 / 2 /
-3+), and the same on each caller's top-K target genes (K = smallest target set; genes ranked by number of
-calls). Writes <dataset>/<variant>/kd_<perturbation>_<region>.tsv and a CDF plot (.png).
+Per caller, two-sided (an RBP can repress some targets and activate others): targets, median log2FC
+(apeglm-shrunk) of targets and matched background, delta and two-sided Mann-Whitney p; responsiveness
+(median |log2FC| difference, one-sided Mann-Whitney: targets change more); % targets significantly up and
+down (padj < 0.05) vs matched background with Fisher odds ratios (targets vs unique background genes);
+delta and % up / down by sites per gene (1 / 2 / 3+); the same on each caller's top-K target genes
+(K = smallest target set; genes ranked by number of calls). Writes <dataset>/<variant>/kd_<perturbation>_<region>.tsv and a CDF plot (.png).
 """
 import argparse
 import collections
@@ -83,17 +84,30 @@ def matched_background(target_genes, bg_genes, de, rng, n_draw=20000):
     return out
 
 
-def summarise(tg, bg_pool, de, direction, rng):
-    sign = 1 if direction == "up" else -1
+def summarise(tg, bg_pool, de, rng):
+    """Two-sided: shift of log2FC, responsiveness (|log2FC|), significant up / down shares with Fisher odds ratios."""
     tl = [de[g]["lfc"] for g in tg]
     mb = matched_background(tg, bg_pool, de, rng)
     bl = [de[g]["lfc"] for g in mb]
-    p = stats.mannwhitneyu(tl, bl, alternative="greater" if sign > 0 else "less").pvalue if tl else float("nan")
-    sig = lambda gs: 100 * sum(de[g]["padj"] < 0.05 and sign * de[g]["lfc"] > 0 for g in gs) / len(gs) if gs else float("nan")
-    return {"targets": len(tg), "median_lfc_targets": round(statistics.median(tl), 4) if tl else "",
-            "median_lfc_bg": round(statistics.median(bl), 4) if bl else "",
-            "delta": round(statistics.median(tl) - statistics.median(bl), 4) if tl else "",
-            "mwu_p": f"{p:.2e}", "pct_sig_targets": round(sig(tg), 1), "pct_sig_bg": round(sig(mb), 1)}, tl, bl
+    out = {"targets": len(tg)}
+    if not tl:
+        return out, tl, bl
+    out["median_lfc_targets"] = round(statistics.median(tl), 4)
+    out["median_lfc_bg"] = round(statistics.median(bl), 4)
+    out["delta"] = round(out["median_lfc_targets"] - out["median_lfc_bg"], 4)
+    out["mwu_p"] = f"{stats.mannwhitneyu(tl, bl, alternative='two-sided').pvalue:.2e}"
+    ta, ba = [abs(x) for x in tl], [abs(x) for x in bl]
+    out["delta_abs"] = round(statistics.median(ta) - statistics.median(ba), 4)
+    out["mwu_abs_p"] = f"{stats.mannwhitneyu(ta, ba, alternative='greater').pvalue:.2e}"
+    bg_unique = sorted(set(mb))
+    for lab, test in (("up", lambda g: de[g]["padj"] < 0.05 and de[g]["lfc"] > 0),
+                      ("down", lambda g: de[g]["padj"] < 0.05 and de[g]["lfc"] < 0)):
+        kt, kb = sum(map(test, tg)), sum(map(test, bg_unique))
+        out[f"pct_{lab}_targets"] = round(100 * kt / len(tg), 1)
+        out[f"pct_{lab}_bg"] = round(100 * sum(map(test, mb)) / len(mb), 1)
+        odds, p = stats.fisher_exact([[kt, len(tg) - kt], [kb, len(bg_unique) - kb]])
+        out[f"OR_{lab}"], out[f"fisher_{lab}_p"] = round(odds, 2), f"{p:.2e}"
+    return out, tl, bl
 
 
 def main():
@@ -103,7 +117,6 @@ def main():
     ap.add_argument("--sample", required=True)
     ap.add_argument("--variant", default="full")
     ap.add_argument("--region", default="3UTR", choices=["3UTR", "CDS", "5UTR", "exonic", "intron", "any"])
-    ap.add_argument("--direction", default="up", choices=["up", "down"])
     ap.add_argument("--min-basemean", type=float, default=10)
     ap.add_argument("--all-types", action="store_true")
     ap.add_argument("--tx2gene", default="/DATA/CLIPs4U_runs/bench/_rnaseq/tx2gene.tsv")
@@ -132,18 +145,20 @@ def main():
         if not tg:
             continue
         row = {"caller": c, "region": a.region, "tested_genes": len(de), "background_genes": len(bg_pool)}
-        s, tl, bl = summarise(tg, bg_pool, de, a.direction, rng)
+        s, tl, bl = summarise(tg, bg_pool, de, rng)
         row.update(s)
         curves[c] = tl
         curves.setdefault("background (matched to clips4u_paralyzer)" if c == "clips4u_paralyzer" else None, bl)
         for lab, sel in (("1site", [g for g in tg if tested[c][g] == 1]), ("2sites", [g for g in tg if tested[c][g] == 2]),
                          ("3plus", [g for g in tg if tested[c][g] >= 3])):
-            ss, _, _ = summarise(sel, bg_pool, de, a.direction, rng) if sel else ({"targets": 0, "delta": ""}, 0, 0)
-            row[f"n_{lab}"], row[f"delta_{lab}"] = ss["targets"], ss["delta"]
+            ss, _, _ = summarise(sel, bg_pool, de, rng) if sel else ({"targets": 0}, 0, 0)
+            row[f"n_{lab}"], row[f"delta_{lab}"] = ss["targets"], ss.get("delta", "")
+            row[f"pct_up_{lab}"], row[f"pct_down_{lab}"] = ss.get("pct_up_targets", ""), ss.get("pct_down_targets", "")
         topk = sorted(tg, key=lambda g: (-tested[c][g], rng.random()))[:k]
-        st, _, _ = summarise(topk, bg_pool, de, a.direction, rng)
+        st, _, _ = summarise(topk, bg_pool, de, rng)
         row.update({"topK": k, "delta_topK": st["delta"], "mwu_p_topK": st["mwu_p"],
-                    "pct_sig_topK": st["pct_sig_targets"]})
+                    "pct_up_topK": st["pct_up_targets"], "pct_down_topK": st["pct_down_targets"],
+                    "OR_up_topK": st["OR_up"], "OR_down_topK": st["OR_down"]})
         rows.append(row)
     curves.pop(None, None)
     pert = os.path.basename(a.de)[3:-4]
@@ -152,8 +167,9 @@ def main():
         w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t")
         w.writeheader()
         w.writerows(rows)
-    cols = ["caller", "targets", "median_lfc_targets", "median_lfc_bg", "delta", "mwu_p", "pct_sig_targets",
-            "pct_sig_bg", "delta_1site", "delta_2sites", "delta_3plus", "topK", "delta_topK", "pct_sig_topK"]
+    cols = ["caller", "targets", "delta", "mwu_p", "delta_abs", "mwu_abs_p", "pct_up_targets", "pct_up_bg", "OR_up",
+            "pct_down_targets", "pct_down_bg", "OR_down", "delta_1site", "delta_2sites", "delta_3plus", "topK",
+            "delta_topK", "pct_up_topK", "pct_down_topK"]
     print("\t".join(cols))
     for r in rows:
         print("\t".join(str(r.get(c, "")) for c in cols))
