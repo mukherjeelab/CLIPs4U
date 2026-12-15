@@ -179,3 +179,23 @@ deterministic; check that `readgroup-stat.tsv` is identical to the kept one):
     mv <dataset>/full/pcliptools_upstream/<sample> <sample>.old
     python benchmark/run_benchmark.py run HAFNER2010_QKI --callers pcliptools
     python benchmark/run_benchmark.py clean HAFNER2010_QKI
+
+### STAR audit, HAFNER2010_IGF2BP1 GSM545206 (`peak_callers/star_mismatch_audit.py`, 2026-12-15)
+94,850 upstream calls (readgroup-stat FDR <= 0.05, the set the benchmark uses; upstream's own
+`confident-filtered-clusters.bed` is empty on every dataset because its annotation merge fails on non-`chr` contigs,
+which upstream therefore drops). 6,380 (6.7%) intergenic (QKI: 33%). All reads are 32 nt, median NM 1.
+
+| category | calls | reads | %NM>=3 | %other>=2 | %NH>1 | T>C/read | other/read | CLIPs4U same / elsewhere / not used |
+|---|---|---|---|---|---|---|---|---|
+| genic (canonical) | 88,470 | 939,799 | 10.1 | 8.9 | 5.1 | 0.80 | 0.39 | 81.4 / 2.9 / 15.8 |
+| small-RNA genomic copy | 169 | 19,680 | 19.1 | 38.5 | 81.4 | 0.22 | 1.41 | 9.9 / 50.2 / 39.9 |
+| non-canonical gene (sense) | 3,280 | 22,644 | 10.9 | 9.2 | 4.9 | 0.87 | 0.38 | 81.0 / 3.1 / 15.9 |
+| repeat (sense) | 495 | 2,785 | 25.4 | 23.6 | 10.2 | 0.90 | 0.76 | 58.8 / 13.9 / 27.3 |
+| antisense to gene | 1,115 | 7,480 | 21.4 | 20.6 | 20.2 | 0.81 | 0.72 | 55.9 / 18.0 / 26.1 |
+| repeat (antisense only) | 425 | 3,284 | 16.5 | 14.1 | 9.8 | 0.88 | 0.54 | 71.7 / 5.6 / 22.8 |
+| unannotated | 896 | 6,944 | 17.3 | 16.4 | 15.0 | 0.81 | 0.59 | 64.8 / 13.2 / 21.9 |
+
+Off-annotation calls carry about 2x the non-T>C mismatches and 2-4x the multimappers of genic calls, and CLIPs4U
+places 56-65% of their reads at the same locus (genic 81%). Unlike QKI, T>C per read stays at the genic level, so
+these are mostly crosslinked reads, partly misplaced. Small-RNA copies: STAR multimappers; CLIPs4U puts half of the
+reads elsewhere (mature small-RNA contigs).
