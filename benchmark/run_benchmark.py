@@ -523,6 +523,22 @@ def step_run(args, ds, ctx):
         json.dump(summary, fh, indent=1)
 
 
+def aligned_only(ctx):
+    """Kept BAMs hold aligned reads only: drop unmapped records if a BAM has any (STAR and the CLIPs4U
+    selection step write none; this guards against changed tool defaults)."""
+    sam = os.path.expanduser("~/miniconda3/envs/clips4u-bench/bin/samtools")
+    for root, _d, files in os.walk(ctx["dir"]):
+        for f in files:
+            if not f.endswith(".bam"):
+                continue
+            bam = os.path.join(root, f)
+            n = subprocess.run([sam, "view", "-c", "-f", "4", bam], capture_output=True, text=True).stdout.strip()
+            if n and int(n) > 0:
+                subprocess.run(f"{sam} view -b -F 4 -o {bam}.tmp {bam} && mv {bam}.tmp {bam} && {sam} index {bam}",
+                               shell=True, check=True)
+                log(f"clean: {int(n)} unmapped records removed from {bam}", ctx["dir"])
+
+
 def step_clean(args, ds, ctx):
     before = du_bytes(ctx["dir"])
     for variant in variants(args, ctx):
@@ -543,6 +559,7 @@ def step_clean(args, ds, ctx):
                     if f.endswith((".fa.gz", ".bedg.gz")):  # STAR BAM kept (alignment analyses for the paper)
                         os.remove(os.path.join(up, s, f))
     shutil.rmtree(os.path.join(ctx["dir"], "raw"), ignore_errors=True)
+    aligned_only(ctx)
     log(f"clean: {before / 1e9:.1f} -> {du_bytes(ctx['dir']) / 1e9:.1f} GB", ctx["dir"])
 
 
