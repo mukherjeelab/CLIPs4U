@@ -8,17 +8,25 @@ Reads <dataset>/<variant>/calls/<caller>/<sample>.bed (written by run_benchmark.
   * calls, median width
   * region of the call midpoint (strand-specific; priority small-RNA contig > CDS > 3'UTR > 5'UTR >
     ncRNA exon > intron > intergenic) on Ensembl-canonical GENCODE v50 transcripts
-  * known motif (benchmark/datasets/known_motifs.tsv): share of calls with the motif in the call window
-    (call widened to >= --window nt around its centre, sense strand) vs the same windows shifted
-    +-200 nt (local background); enrichment = share / background share. For callers with a usable
-    score also on the top --top calls.
+  * known motif (benchmark/datasets/known_motifs.tsv) in a fixed --window nt window centred on each call
+    (sense strand), for all calls and, where the caller has a usable score, its top --top calls:
+      - transcript-shift background: the same window moved +-shift nt along the spliced transcript,
+        staying inside the call's region (5'UTR / CDS / 3'UTR / ncRNA exon; introns and intergenic:
+        genomic shift inside the intron / genomically; small-RNA contigs: inside the contig) and not
+        overlapping any call of any caller of the sample; shifts tried in order 200, 100, 300, 50 nt,
+        up to two background windows per call
+      - shuffled background (second measure): each call window dinucleotide-shuffled --shuffles times
+    motif = % of call windows with the motif; motif_bg / motif_shufbg = % of background windows;
+    enr / shufenr = ratios; bg_cov = % of calls with at least one transcript-shift background window.
   * pairwise overlap: share of caller A's calls overlapped by caller B's (same strand)
 """
 import argparse
+import bisect
 import collections
 import csv
 import gzip
 import os
+import random
 import re
 import statistics
 import subprocess
@@ -31,14 +39,21 @@ RES = os.path.join(REPO, "resources", "GRCh38_gencode_50")
 FASTA = os.path.join(RES, "ext_all_none", "genome.fa")
 GTF = os.path.join(RES, "annotation.gtf")
 PRIORITY = ["small_RNA_contig", "CDS", "3UTR", "5UTR", "ncRNA_exon", "intron", "intergenic"]
+EXONIC = {"CDS", "3UTR", "5UTR", "ncRNA_exon"}
+SHIFTS = (200, 100, 300, 50)
 # score direction per caller (None: no usable score)
 SCORE = {"clips4u_paralyzer": "high", "clips4u_pcliptools": "high", "clips4u_consensus": None,
          "pcliptools_upstream": "low", "wavclusterr": None, "clipper": "low"}
 COMP = str.maketrans("ACGTN", "TGCAN")
 
 
-def build_regions(gtf, out):
-    """BED6 of canonical-transcript regions: name = region|gene_type|gene_name."""
+def rc(s):
+    return s.translate(COMP)[::-1]
+
+
+# ----------------------------------------------------------------------------- annotation
+def build_annotation(gtf, regions_out, tx_out):
+    """Canonical transcripts: regions BED6 (name = region|tid|gene_type|gene_name) and transcript table."""
     tx = {}
     attr = re.compile(r'(\S+) "([^"]*)"')
     with open(gtf) as fh:
@@ -53,32 +68,83 @@ def build_regions(gtf, out):
                                                     "name": a.get("gene_name", "."), "exon": [], "CDS": []})
             t[f[2]].append((int(f[3]) - 1, int(f[4])))
     rows = []
-    for t in tx.values():
-        ex = sorted(t["exon"])
-        lab = f"{t['gtype']}|{t['name']}"
-        for (s1, e1), (s2, _) in zip(ex, ex[1:]):
-            if s2 > e1:
-                rows.append((t["chrom"], e1, s2, "intron|" + lab, t["strand"]))
-        if t["CDS"]:
-            cs, ce = min(c[0] for c in t["CDS"]), max(c[1] for c in t["CDS"])
-            for s, e in t["CDS"]:
-                rows.append((t["chrom"], s, e, "CDS|" + lab, t["strand"]))
-            for s, e in ex:
-                left, right = (s, min(e, cs)), (max(s, ce), e)
+    with gzip.open(tx_out, "wt") as fo:
+        for tid, t in tx.items():
+            ex = sorted(t["exon"])
+            cmin = min(c[0] for c in t["CDS"]) if t["CDS"] else -1
+            cmax = max(c[1] for c in t["CDS"]) if t["CDS"] else -1
+            fo.write(f"{tid}\t{t['chrom']}\t{t['strand']}\t{','.join(str(s) for s, _ in ex)}\t"
+                     f"{','.join(str(e) for _, e in ex)}\t{cmin}\t{cmax}\t{t['gtype']}\t{t['name']}\n")
+            lab = f"{tid}|{t['gtype']}|{t['name']}"
+            for (s1, e1), (s2, _) in zip(ex, ex[1:]):
+                if s2 > e1:
+                    rows.append((t["chrom"], e1, s2, "intron|" + lab, t["strand"]))
+            if t["CDS"]:
+                for s, e in t["CDS"]:
+                    rows.append((t["chrom"], s, e, "CDS|" + lab, t["strand"]))
                 up, down = ("5UTR", "3UTR") if t["strand"] == "+" else ("3UTR", "5UTR")
-                if left[1] > left[0]:
-                    rows.append((t["chrom"], left[0], left[1], f"{up}|" + lab, t["strand"]))
-                if right[1] > right[0]:
-                    rows.append((t["chrom"], right[0], right[1], f"{down}|" + lab, t["strand"]))
-        else:
-            for s, e in ex:
-                rows.append((t["chrom"], s, e, "ncRNA_exon|" + lab, t["strand"]))
+                for s, e in ex:
+                    if min(e, cmin) > s:
+                        rows.append((t["chrom"], s, min(e, cmin), f"{up}|" + lab, t["strand"]))
+                    if e > max(s, cmax):
+                        rows.append((t["chrom"], max(s, cmax), e, f"{down}|" + lab, t["strand"]))
+            else:
+                for s, e in ex:
+                    rows.append((t["chrom"], s, e, "ncRNA_exon|" + lab, t["strand"]))
     rows.sort()
-    with gzip.open(out, "wt") as fh:
+    with gzip.open(regions_out, "wt") as fh:
         for c, s, e, n, st in rows:
             fh.write(f"{c}\t{s}\t{e}\t{n}\t0\t{st}\n")
 
 
+class Transcript:
+    def __init__(self, f):
+        self.chrom, self.strand = f[1], f[2]
+        self.exons = list(zip(map(int, f[3].split(",")), map(int, f[4].split(","))))
+        self.cmin, self.cmax = int(f[5]), int(f[6])
+        order = self.exons if self.strand == "+" else self.exons[::-1]
+        self.order, self.offsets, o = order, [], 0
+        for s, e in order:
+            self.offsets.append(o)
+            o += e - s
+        self.length = o
+        self._seq = None
+
+    def tpos(self, g):
+        for (s, e), o in zip(self.order, self.offsets):
+            if s <= g < e:
+                return o + (g - s if self.strand == "+" else e - 1 - g)
+        return None
+
+    def gpos(self, t):
+        for (s, e), o in zip(self.order, self.offsets):
+            if o <= t < o + e - s:
+                return s + (t - o) if self.strand == "+" else e - 1 - (t - o)
+        return None
+
+    def segment(self, region):
+        """[start, end) of the region in transcript coordinates."""
+        if self.cmin < 0:
+            return 0, self.length
+        if self.strand == "+":
+            a, b = self.tpos(self.cmin), self.tpos(self.cmax - 1) + 1
+        else:
+            a, b = self.tpos(self.cmax - 1), self.tpos(self.cmin) + 1
+        return {"5UTR": (0, a), "CDS": (a, b), "3UTR": (b, self.length)}.get(region, (0, self.length))
+
+    def seq(self, fa):
+        if self._seq is None:
+            s = "".join(fa.fetch(self.chrom, a, b).upper() for a, b in self.exons)
+            self._seq = s if self.strand == "+" else rc(s)
+        return self._seq
+
+
+def load_transcripts(path):
+    with gzip.open(path, "rt") as fh:
+        return {f[0]: Transcript(f) for f in (ln.rstrip("\n").split("\t") for ln in fh)}
+
+
+# ----------------------------------------------------------------------------- calls
 def read_bed(path):
     out = []
     with open(path) as fh:
@@ -90,59 +156,160 @@ def read_bed(path):
     return out
 
 
-def regions_of(calls, regions_bed, tmp):
+def assign(calls, regions_bed, tmp):
+    """Per call: (region, transcript id or None, region bounds (genomic, for introns))."""
     with open(tmp, "w") as fh:
         for i, (c, s, e, _, _, st) in enumerate(calls):
             m = (s + e) // 2
             fh.write(f"{c}\t{m}\t{m + 1}\t{i}\t0\t{st}\n")
-    res = ["intergenic"] * len(calls)
-    for i, (c, *_r) in enumerate(calls):
-        if c.startswith("ext_"):
-            res[i] = "small_RNA_contig"
+    res = [("small_RNA_contig" if c.startswith("ext_") else "intergenic", None, None) for c, *_r in calls]
     p = subprocess.run(f"bedtools intersect -s -wa -wb -a {tmp} -b {regions_bed}", shell=True,
                        capture_output=True, text=True, check=True)
     rank = {r: k for k, r in enumerate(PRIORITY)}
     for ln in p.stdout.splitlines():
         f = ln.split("\t")
-        i, reg = int(f[3]), f[9].split("|")[0]
-        if rank[reg] < rank[res[i]]:
-            res[i] = reg
+        i = int(f[3])
+        reg, tid = f[9].split("|")[:2]
+        if rank[reg] < rank[res[i][0]]:
+            res[i] = (reg, tid, (int(f[7]), int(f[8])))
     os.remove(tmp)
     return res
 
 
-def window_seq(fa, lens, c, s, e, st, width, shift=0):
+class Occupied:
+    """Union of all calls of a sample (any caller), per chrom / strand, for background exclusion."""
+
+    def __init__(self, beds):
+        iv = collections.defaultdict(list)
+        for bed in beds:
+            for c, s, e, _, _, st in read_bed(bed):
+                iv[(c, st)].append((s, e))
+        self.iv = {}
+        for k, v in iv.items():
+            v.sort()
+            merged = [list(v[0])]
+            for s, e in v[1:]:
+                if s <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], e)
+                else:
+                    merged.append([s, e])
+            self.iv[k] = ([m[0] for m in merged], [m[1] for m in merged])
+
+    def hit(self, c, st, positions):
+        starts, ends = self.iv.get((c, st), ([], []))
+        for g in positions:
+            i = bisect.bisect_right(starts, g) - 1
+            if i >= 0 and g < ends[i]:
+                return True
+        return False
+
+
+def windows(call, region, tid, bounds, tx, fa, lens, occ, w):
+    """Call window and up to two transcript-shift background windows (sense sequences)."""
+    c, s, e, _, _, st = call
     mid = (s + e) // 2
-    half = max(width, e - s) // 2
-    a, b = mid - half + shift, mid + half + shift
-    if c not in lens or a < 0 or b > lens[c]:
-        return None
-    seq = fa.fetch(c, a, b).upper()
-    return seq.translate(COMP)[::-1] if st == "-" else seq
+    half = w // 2
+    bgs = []
+    if region in EXONIC and tid in tx:
+        t = tx[tid]
+        tm = t.tpos(mid)
+        if tm is None:
+            return None, []
+        a, b = t.segment(region)
+        seq = t.seq(fa)
+        if tm - half < 0 or tm - half + w > t.length:
+            return None, []
+        call_w = seq[tm - half: tm - half + w]
+        for sh in SHIFTS:
+            for d in (-sh, sh):
+                lo = tm - half + d
+                if lo < a or lo + w > b or len(bgs) >= 2:
+                    continue
+                if occ.hit(c, st, [t.gpos(x) for x in range(lo, lo + w)]):
+                    continue
+                bgs.append(seq[lo: lo + w])
+        return call_w, bgs
+    # genomic: introns (inside the intron), small-RNA contigs (inside the contig), intergenic
+    lo_lim, hi_lim = (bounds if region == "intron" else (0, lens.get(c, 0)))
+    if mid - half < 0 or mid - half + w > lens.get(c, 0):
+        return None, []
+    get = (lambda a: fa.fetch(c, a, a + w).upper()) if st == "+" else (lambda a: rc(fa.fetch(c, a, a + w).upper()))
+    call_w = get(mid - half)
+    for sh in SHIFTS:
+        for d in (-sh, sh):
+            lo = mid - half + d
+            if lo < lo_lim or lo + w > hi_lim or len(bgs) >= 2:
+                continue
+            if occ.hit(c, st, range(lo, lo + w)):
+                continue
+            bgs.append(get(lo))
+    return call_w, bgs
 
 
-def motif_stats(calls, fa, lens, rx, width):
-    hit = bg = nbg = n = 0
-    for c, s, e, _, _, st in calls:
-        w = window_seq(fa, lens, c, s, e, st, width)
-        if w is None:
+def dinuc_shuffle(seq, rng):
+    """Altschul-Erickson dinucleotide shuffle (random Eulerian path keeping dinucleotide counts)."""
+    if len(seq) < 3:
+        return seq
+    edges = collections.defaultdict(list)
+    for a, b in zip(seq, seq[1:]):
+        edges[a].append(b)
+    last = seq[-1]
+    while True:  # random last-exit edge per vertex must form a tree rooted at the last letter
+        lastexit = {v: rng.choice(edges[v]) for v in edges if v != last}
+        ok = True
+        for v in lastexit:
+            seen, u = set(), v
+            while u != last:
+                if u in seen or u not in lastexit:
+                    ok = False
+                    break
+                seen.add(u)
+                u = lastexit[u]
+            if not ok:
+                break
+        if ok:
+            break
+    order = {}
+    for v, outs in edges.items():
+        rest = list(outs)
+        if v in lastexit:
+            rest.remove(lastexit[v])
+        rng.shuffle(rest)
+        order[v] = rest + ([lastexit[v]] if v in lastexit else [])
+    out, v = [seq[0]], seq[0]
+    for _ in range(len(seq) - 1):
+        v = order[v].pop(0)
+        out.append(v)
+    return "".join(out)
+
+
+def motif_stats(calls, assigned, tx, fa, lens, occ, rx, w, shuffles, rng):
+    n = hit = nbg = bghit = nsh = shhit = covered = 0
+    for call, (region, tid, bounds) in zip(calls, assigned):
+        cw, bgs = windows(call, region, tid, bounds, tx, fa, lens, occ, w)
+        if cw is None:
             continue
         n += 1
-        hit += bool(rx.search(w))
-        for sh in (-200, 200):
-            b = window_seq(fa, lens, c, s, e, st, width, sh)
-            if b is not None:
-                nbg += 1
-                bg += bool(rx.search(b))
-    fr = hit / n if n else float("nan")
-    fb = bg / nbg if nbg else float("nan")
-    return fr, fb, (fr / fb if fb else float("nan"))
+        hit += bool(rx.search(cw))
+        covered += bool(bgs)
+        for b in bgs:
+            nbg += 1
+            bghit += bool(rx.search(b))
+        for _ in range(shuffles):
+            nsh += 1
+            shhit += bool(rx.search(dinuc_shuffle(cw, rng)))
+    pct = lambda k, m: 100 * k / m if m else float("nan")
+    fr, fb, fs = pct(hit, n), pct(bghit, nbg), pct(shhit, nsh)
+    return {"motif": round(fr, 1), "motif_bg": round(fb, 1), "enr": round(fr / fb, 2) if fb else "",
+            "motif_shufbg": round(fs, 1), "shufenr": round(fr / fs, 2) if fs else "",
+            "bg_cov": round(pct(covered, n), 1)}
 
 
-def top(calls, direction, n):
+def top(calls, assigned, direction, n):
     if direction is None:
-        return None
-    return sorted(calls, key=lambda r: r[4], reverse=(direction == "high"))[:n]
+        return None, None
+    idx = sorted(range(len(calls)), key=lambda i: calls[i][4], reverse=(direction == "high"))[:n]
+    return [calls[i] for i in idx], [assigned[i] for i in idx]
 
 
 def main():
@@ -151,13 +318,17 @@ def main():
     ap.add_argument("--variant", default="full")
     ap.add_argument("--top", type=int, default=1000)
     ap.add_argument("--window", type=int, default=30)
+    ap.add_argument("--shuffles", type=int, default=10)
+    ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--annot-dir", default="/DATA/CLIPs4U_runs/bench/_annot")
     a = ap.parse_args()
     os.makedirs(a.annot_dir, exist_ok=True)
-    regions = os.path.join(a.annot_dir, "regions_gencode50_canonical.bed.gz")
-    if not os.path.exists(regions):
-        print("building region annotation ...", file=sys.stderr)
-        build_regions(GTF, regions)
+    regions = os.path.join(a.annot_dir, "regions_gencode50_canonical_tx.bed.gz")
+    txfile = os.path.join(a.annot_dir, "transcripts_gencode50_canonical.tsv.gz")
+    if not (os.path.exists(regions) and os.path.exists(txfile)):
+        print("building annotation ...", file=sys.stderr)
+        build_annotation(GTF, regions, txfile)
+    tx = load_transcripts(txfile)
     ds = os.path.basename(os.path.normpath(a.dataset_dir))
     vdir = os.path.join(a.dataset_dir, a.variant)
     samples = {r["sample"]: r for r in csv.DictReader(open(os.path.join(a.dataset_dir, "samples.tsv")), delimiter="\t")}
@@ -170,27 +341,24 @@ def main():
     for s, info in samples.items():
         m = motifs.get(info["rbp"])
         rx = re.compile(m["motif_regex"]) if m else None
-        sets = {}
-        for caller in callers:
-            bed = os.path.join(vdir, "calls", caller, f"{s}.bed")
-            if not os.path.exists(bed):
-                continue
+        sets = {c: os.path.join(vdir, "calls", c, f"{s}.bed") for c in callers}
+        sets = {c: p for c, p in sets.items() if os.path.exists(p)}
+        occ = Occupied(sets.values())
+        for caller, bed in sets.items():
             calls = read_bed(bed)
-            sets[caller] = bed
-            reg = collections.Counter(regions_of(calls, regions, os.path.join(vdir, f".mid_{caller}_{s}.bed")))
+            asg = assign(calls, regions, os.path.join(vdir, f".mid_{caller}_{s}.bed"))
+            reg = collections.Counter(r for r, _, _ in asg)
             row = {"dataset": ds, "variant": a.variant, "sample": s, "rbp": info["rbp"], "role": info["role"],
                    "caller": caller, "calls": len(calls),
                    "median_width": statistics.median(e - b for _, b, e, *_x in calls) if calls else 0}
             for r in PRIORITY:
                 row[f"pct_{r}"] = round(100 * reg[r] / len(calls), 1) if calls else 0
-            row["motif"] = m["motif_name"] if m else ""
-            for tag, sub in (("all", calls), (f"top{a.top}", top(calls, SCORE.get(caller), a.top))):
-                if rx and sub:
-                    fr, fb, enr = motif_stats(sub, fa, lens, rx, a.window)
-                    row.update({f"motif_{tag}": round(100 * fr, 1), f"motif_bg_{tag}": round(100 * fb, 1),
-                                f"motif_enr_{tag}": round(enr, 2)})
-                else:
-                    row.update({f"motif_{tag}": "", f"motif_bg_{tag}": "", f"motif_enr_{tag}": ""})
+            row["motif_name"] = m["motif_name"] if m else ""
+            for tag, (sub, sasg) in (("all", (calls, asg)), (f"top{a.top}", top(calls, asg, SCORE.get(caller), a.top))):
+                st = (motif_stats(sub, sasg, tx, fa, lens, occ, rx, a.window, a.shuffles, random.Random(a.seed))
+                      if rx and sub else {})
+                for k in ("motif", "motif_bg", "enr", "motif_shufbg", "shufenr", "bg_cov"):
+                    row[f"{k}_{tag}"] = st.get(k, "")
             rows.append(row)
         for x in sets:
             nx = len(read_bed(sets[x]))
@@ -203,12 +371,12 @@ def main():
     for name, data in (("evaluation.tsv", rows), ("evaluation_overlap.tsv", overlap)):
         if data:
             with open(os.path.join(vdir, name), "w") as fh:
-                w = csv.DictWriter(fh, fieldnames=list(data[0]), delimiter="\t")
-                w.writeheader()
-                w.writerows(data)
-    cols = ["sample", "caller", "calls", "median_width", "pct_3UTR", "pct_CDS", "pct_intron", "pct_ncRNA_exon",
-            "pct_small_RNA_contig", "motif_all", "motif_bg_all", "motif_enr_all", f"motif_top{a.top}",
-            f"motif_enr_top{a.top}"]
+                wr = csv.DictWriter(fh, fieldnames=list(data[0]), delimiter="\t")
+                wr.writeheader()
+                wr.writerows(data)
+    t = f"top{a.top}"
+    cols = ["sample", "caller", "calls", "pct_3UTR", "pct_intron", "motif_all", "motif_bg_all", "enr_all",
+            "motif_shufbg_all", "shufenr_all", "bg_cov_all", f"motif_{t}", f"motif_bg_{t}", f"enr_{t}"]
     print("\t".join(cols))
     for r in rows:
         print("\t".join(str(r.get(c, "")) for c in cols))
