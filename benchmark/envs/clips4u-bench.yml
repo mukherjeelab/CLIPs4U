@@ -19,6 +19,7 @@ dependencies:
   - cutadapt
   # RNA-seq validation (stream: download -> quantify -> delete FASTQ)
   - salmon>=1.10
+  - gffread  # transcript FASTA for the salmon index
   # upstream PCLIPtools (pcliptools-align / -cluster: STAR, samtools, bedtools, GNU parallel, awk, R + dplyr)
   - star=2.7.11b
   - samtools>=1.20
