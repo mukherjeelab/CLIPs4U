@@ -13,6 +13,7 @@ dependencies:
   - pysam
   # downloads, read handling
   - sra-tools>=3.1
+  - sracha>=0.12  # SRA object decoding (download: curl, one connection)
   - pigz
   - seqkit
   - cutadapt
