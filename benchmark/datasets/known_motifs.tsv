@@ -1,0 +1,8 @@
+rbp	motif_regex	motif_name	source
+PUM2	TGTA[ACT]ATA	UGUAHAUA	Hafner 2010 Cell; PUM recognition element
+QKI	ACTAA[CT]	ACUAAY	Hafner 2010 Cell; QKI response element core
+IGF2BP1	CA[TC][ACT]	CAUH	Hafner 2010 Cell (CAU core)
+ZFP36	TATTTAT	UAUUUAU	Mukherjee 2014; ARE nonamer core
+ELAVL1	TTT[AG]TTT	UUURUUU	Lebedeva 2011 / Mukherjee 2011; U-rich with A/G interruption
+HNRNPK	CCC[AT]?CCC	CCC(W)CCC	poly(C) KH-domain sites (Fallatah 2023)
+MATR3	ATCTT	AUCUU	Uemura 2017 / Islam 2024 (pyrimidine-rich, AUCUU)

@@ -150,6 +150,12 @@ deleted after all callers ran (final CLIPs4U BAM and tables kept). Dropped: ZC3H
 RNA-seq, no crosslink-site read ends), EIF3A/D/G bands (one anti-eIF3b IP; EIF3B kept), ZMAT3 KD Nutlin arm
 (DMSO only), ELAVL1 THP-1 RNA-seq (not a KO; KO = SLAM-seq). Tools: envs `clips4u-bench` (SRA, salmon, STAR,
 upstream PCLIPtools, wavClusteR) and `clips4u-clipper` (`benchmark/envs/`).
+Driver (2026-12-15): `benchmark/run_benchmark.py` (S3 SRA + sracha download, adapter / UMI detection, one
+CLIPs4U run with peak_caller both, upstream PCLIPtools, wavClusteR, CLIPper; time / RSS / disk per step;
+per-dataset library settings in `benchmark/datasets/dataset_settings.tsv`). CLIPper (~2 h per sample
+genome-wide) runs on genes with >= 10 reads and full depth only (PUM2: drops 5,147 of 45,675 low-coverage
+peaks, 11 %; decision kept). Hafner 2010 sets run with the 5' adapter set (PUM2 without it kept for item 8).
+EIF3B on hold (Cate-lab adapter layout unresolved).
 Datasets: PCLIPtools paper (MATR3 SRR28479449–51, DHX36 SRR6191036, HNRNPK SRR23199821), ZFP36, La/SSB,
 Hafner 2010 GSE21578 (PUM2, QKI, IGF2BP1–3, AGO1–4, TNRC6A–C; 32 nt GAII; matched HEK293 GPL570
 knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
