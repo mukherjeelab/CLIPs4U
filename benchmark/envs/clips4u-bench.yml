@@ -29,6 +29,10 @@ dependencies:
   - ucsc-bedgraphtobigwig
   - r-base=4.4
   - r-dplyr
+  - bioconductor-deseq2
+  - bioconductor-tximport
+  - bioconductor-apeglm
+  - matplotlib-base
   - r-biocmanager
   # wavClusteR dependencies (wavClusteR itself from Bioconductor, install_wavclusterr.R)
   - bioconductor-genomicranges
