@@ -15,7 +15,9 @@ Per caller, two-sided (an RBP can repress some targets and activate others): tar
 (median |log2FC| difference, one-sided Mann-Whitney: targets change more); % targets significantly up and
 down (padj < 0.05) vs matched background with Fisher odds ratios (targets vs unique background genes);
 delta and % up / down by sites per gene (1 / 2 / 3+); the same on each caller's top-K target genes
-(K = smallest target set; genes ranked by number of calls). Writes <dataset>/<variant>/kd_<rnaseq dataset>_<perturbation>_<region>.tsv and a CDF plot (.png).
+(K = smallest target set; genes ranked by number of calls). Paired gene bootstrap (--bootstrap, default 2000;
+benchmark/bootstrap.py): 95% CIs of delta / OR_up / OR_down per caller and of every caller-pair difference, all
+targets and top-K (<out>_boot.tsv, <out>_boot_pairs.tsv). Writes <dataset>/<variant>/kd_<rnaseq dataset>_<perturbation>_<region>.tsv and a CDF plot (.png).
 """
 import argparse
 import collections
@@ -26,10 +28,14 @@ import random
 import statistics
 import sys
 
-from scipy import stats
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # before numpy: see bootstrap.py
+    os.environ.setdefault(_v, "1")
+import numpy as np  # noqa: E402
+from scipy import stats  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evaluate_calls as ev  # noqa: E402
+import bootstrap as bs  # noqa: E402
 
 EXONIC = {"3UTR", "CDS", "5UTR"}
 
@@ -122,6 +128,7 @@ def main():
     ap.add_argument("--tx2gene", default="/DATA/CLIPs4U_runs/bench/_rnaseq/tx2gene.tsv")
     ap.add_argument("--annot-dir", default="/DATA/CLIPs4U_runs/bench/_annot")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--bootstrap", type=int, default=2000, help="paired gene bootstrap replicates (0: off)")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     de = load_de(a.de, a.min_basemean, a.all_types)
@@ -139,7 +146,7 @@ def main():
     bg_pool = [g for g in de if g not in anyg]
     tested = {c: {g: n for g, n in per[c].items() if g in de} for c in callers}
     k = min(len(t) for t in tested.values() if t)
-    rows, curves = [], {}
+    rows, curves, topsets = [], {}, {}
     for c in callers:
         tg = list(tested[c])
         if not tg:
@@ -155,6 +162,7 @@ def main():
             row[f"n_{lab}"], row[f"delta_{lab}"] = ss["targets"], ss.get("delta", "")
             row[f"pct_up_{lab}"], row[f"pct_down_{lab}"] = ss.get("pct_up_targets", ""), ss.get("pct_down_targets", "")
         topk = sorted(tg, key=lambda g: (-tested[c][g], rng.random()))[:k]
+        topsets[c] = topk
         st, _, _ = summarise(topk, bg_pool, de, rng)
         row.update({"topK": k, "delta_topK": st["delta"], "mwu_p_topK": st["mwu_p"],
                     "pct_up_topK": st["pct_up_targets"], "pct_down_topK": st["pct_down_targets"],
@@ -194,7 +202,48 @@ def main():
         fig.savefig(out[:-4] + ".png", dpi=150)
     except ImportError:
         pass
+    if a.bootstrap:
+        boot(a, de, anyg, tested, topsets, callers, out)
     print(f"wrote {out}", file=sys.stderr)
+
+
+def boot(a, de, anyg, tested, topsets, callers, out):
+    """Paired gene bootstrap (bootstrap.gene_boot): 95% CIs per caller and for every caller pair, all targets and
+    equal-size top-K. Background reweighted by expression decile of all tested genes. Writes <out>_boot.tsv
+    (caller x set x metric: point, CI) and <out>_boot_pairs.tsv (difference a - b; odds ratios as log2(a / b))."""
+    genes = sorted(de)
+    gi = {g: i for i, g in enumerate(genes)}
+    lfc = np.array([de[g]["lfc"] for g in genes])
+    up = np.array([de[g]["padj"] < 0.05 and de[g]["lfc"] > 0 for g in genes], float)
+    down = np.array([de[g]["padj"] < 0.05 and de[g]["lfc"] < 0 for g in genes], float)
+    bm = np.array([de[g]["bm"] for g in genes])
+    decile = np.searchsorted(np.quantile(bm, np.linspace(0.1, 0.9, 9)), bm, side="right")
+    bg = np.array([g not in anyg for g in genes], float)
+    sets = {}
+    for c in callers:
+        if not tested[c]:
+            continue
+        for tag, gl in (("all", tested[c]), ("topK", topsets[c])):
+            m = np.zeros(len(genes))
+            m[[gi[g] for g in gl]] = 1
+            sets[(c, tag)] = m
+    point, reps = bs.gene_boot(lfc, up, down, decile, bg, sets, a.bootstrap, np.random.default_rng(a.seed))
+    base = out[:-4]
+    with open(base + "_boot.tsv", "w") as fh:
+        fh.write("caller\tset\tmetric\tpoint\tci_lo\tci_hi\n")
+        for (c, tag), r in point.items():
+            for m, v in r.items():
+                lo, hi = bs.pct_ci(reps[(c, tag)][m])
+                fh.write(f"{c}\t{tag}\t{m}\t{v:.4g}\t{lo:.4g}\t{hi:.4g}\n")
+    with open(base + "_boot_pairs.tsv", "w") as fh:
+        fh.write("set\tmetric\tcaller_a\tcaller_b\tdiff\tci_lo\tci_hi\tboot_p\n")
+        for tag in ("all", "topK"):
+            names = [c for c in callers if (c, tag) in reps]
+            for m in ("delta", "OR_up", "OR_down"):
+                tr = (lambda x, y: np.log2(x / y)) if m.startswith("OR") else (lambda x, y: x - y)
+                for ca, cb, d, lo, hi, p in bs.pairwise({c: reps[(c, tag)][m] for c in names}, names, tr):
+                    lab = f"log2({m} ratio)" if m.startswith("OR") else m
+                    fh.write(f"{tag}\t{lab}\t{ca}\t{cb}\t{d:.4g}\t{lo:.4g}\t{hi:.4g}\t{p:.3g}\n")
 
 
 if __name__ == "__main__":

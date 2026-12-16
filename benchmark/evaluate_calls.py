@@ -19,6 +19,8 @@ Reads <dataset>/<variant>/calls/<caller>/<sample>.bed (written by run_benchmark.
     motif = % of call windows with the motif; motif_bg / motif_shufbg = % of background windows;
     enr / shufenr = ratios; bg_cov = % of calls with at least one transcript-shift background window.
   * pairwise overlap: share of caller A's calls overlapped by caller B's (same strand)
+  * per-call bootstrap (--bootstrap, default 2000; benchmark/bootstrap.py) of the transcript-shift enrichment:
+    95% CIs per caller and of every caller pair (evaluation_boot.tsv, evaluation_boot_pairs.tsv)
 """
 import argparse
 import bisect
@@ -286,16 +288,19 @@ def dinuc_shuffle(seq, rng):
 
 def motif_stats(calls, assigned, tx, fa, lens, occ, rx, w, shuffles, rng):
     n = hit = nbg = bghit = nsh = shhit = covered = 0
+    per_call = []  # (call hit, 1, background hits, background windows) for the bootstrap
     for call, (region, tid, bounds) in zip(calls, assigned):
         cw, bgs = windows(call, region, tid, bounds, tx, fa, lens, occ, w)
         if cw is None:
             continue
         n += 1
-        hit += bool(rx.search(cw))
+        h = bool(rx.search(cw))
+        hit += h
         covered += bool(bgs)
-        for b in bgs:
-            nbg += 1
-            bghit += bool(rx.search(b))
+        bh = sum(bool(rx.search(b)) for b in bgs)
+        nbg += len(bgs)
+        bghit += bh
+        per_call.append((h, 1, bh, len(bgs)))
         for _ in range(shuffles):
             nsh += 1
             shhit += bool(rx.search(dinuc_shuffle(cw, rng)))
@@ -303,7 +308,7 @@ def motif_stats(calls, assigned, tx, fa, lens, occ, rx, w, shuffles, rng):
     fr, fb, fs = pct(hit, n), pct(bghit, nbg), pct(shhit, nsh)
     return {"motif": round(fr, 1), "motif_bg": round(fb, 1), "enr": round(fr / fb, 2) if fb else "",
             "motif_shufbg": round(fs, 1), "shufenr": round(fr / fs, 2) if fs else "",
-            "bg_cov": round(pct(covered, n), 1)}
+            "bg_cov": round(pct(covered, n), 1), "per_call": per_call}
 
 
 def top(calls, assigned, direction, n):
@@ -311,6 +316,30 @@ def top(calls, assigned, direction, n):
         return None, None
     idx = sorted(range(len(calls)), key=lambda i: calls[i][4], reverse=(direction == "high"))[:n]
     return [calls[i] for i in idx], [assigned[i] for i in idx]
+
+
+def motif_boot(boot_in, a, vdir):
+    """Per-call bootstrap of the transcript-shift motif enrichment: 95% CI per caller and of log2(enrichment
+    ratio) for every caller pair (calls of each caller resampled independently). evaluation_boot.tsv,
+    evaluation_boot_pairs.tsv. Enrichments whose background share rests on few hits are unstable: bg_hits given."""
+    import bootstrap as bs  # first: sets single-threaded BLAS before numpy loads
+    import numpy as np
+    rng = np.random.default_rng(a.seed)
+    reps, out, pairs = {}, [], []
+    for (s, tag, c), pc in boot_in.items():
+        reps[(s, tag, c)] = bs.ratio_reps(pc, a.bootstrap, rng)
+        lo, hi = bs.pct_ci(reps[(s, tag, c)])
+        x = np.asarray(pc).sum(axis=0)
+        out.append(f"{s}\t{tag}\t{c}\t{bs.ratio_point(pc):.4g}\t{lo:.4g}\t{hi:.4g}\t{int(x[0])}\t{int(x[2])}\n")
+    for s, tag in sorted({(k[0], k[1]) for k in reps}):
+        names = sorted(k[2] for k in reps if k[:2] == (s, tag))
+        for ca, cb, d, lo, hi, p in bs.pairwise({c: reps[(s, tag, c)] for c in names}, names,
+                                                lambda x, y: np.log2(x / y)):
+            pairs.append(f"{s}\t{tag}\t{ca}\t{cb}\t{d:.4g}\t{lo:.4g}\t{hi:.4g}\t{p:.3g}\n")
+    with open(os.path.join(vdir, "evaluation_boot.tsv"), "w") as fh:
+        fh.write("sample\tset\tcaller\tenr\tci_lo\tci_hi\tcall_hits\tbg_hits\n" + "".join(out))
+    with open(os.path.join(vdir, "evaluation_boot_pairs.tsv"), "w") as fh:
+        fh.write("sample\tset\tcaller_a\tcaller_b\tlog2_enr_ratio\tci_lo\tci_hi\tboot_p\n" + "".join(pairs))
 
 
 def main():
@@ -322,6 +351,7 @@ def main():
     ap.add_argument("--shuffles", type=int, default=10)
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--annot-dir", default="/DATA/CLIPs4U_runs/bench/_annot")
+    ap.add_argument("--bootstrap", type=int, default=2000, help="per-call bootstrap replicates (0: off)")
     a = ap.parse_args()
     os.makedirs(a.annot_dir, exist_ok=True)
     regions = os.path.join(a.annot_dir, "regions_gencode50_canonical_tx.bed.gz")
@@ -338,7 +368,7 @@ def main():
     fa = pysam.FastaFile(FASTA)
     lens = dict(zip(fa.references, fa.lengths))
     callers = sorted(os.listdir(os.path.join(vdir, "calls")))
-    rows, overlap = [], []
+    rows, overlap, boot_in = [], [], {}
     for s, info in samples.items():
         m = motifs.get(ds) or motifs.get(info["rbp"])  # dataset-keyed rows (miRNA seed sites) win
         rx = re.compile(m["motif_regex"]) if m else None
@@ -360,6 +390,8 @@ def main():
                       if rx and sub else {})
                 for k in ("motif", "motif_bg", "enr", "motif_shufbg", "shufenr", "bg_cov"):
                     row[f"{k}_{tag}"] = st.get(k, "")
+                if st.get("per_call"):
+                    boot_in[(s, tag, caller)] = st["per_call"]
             rows.append(row)
         for x in sets:
             nx = len(read_bed(sets[x]))
@@ -375,6 +407,8 @@ def main():
                 wr = csv.DictWriter(fh, fieldnames=list(data[0]), delimiter="\t")
                 wr.writeheader()
                 wr.writerows(data)
+    if a.bootstrap and boot_in:
+        motif_boot(boot_in, a, vdir)
     t = f"top{a.top}"
     cols = ["sample", "caller", "calls", "pct_3UTR", "pct_intron", "motif_all", "motif_bg_all", "enr_all",
             "motif_shufbg_all", "shufenr_all", "bg_cov_all", f"motif_{t}", f"motif_bg_{t}", f"enr_{t}"]

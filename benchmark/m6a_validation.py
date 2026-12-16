@@ -18,6 +18,8 @@ sample (exactly the evaluate_calls.py transcript-shift background, wider window)
 m6A sites per DRACH motif in call vs background windows (separates methylation from DRACH-rich sequence). Also a site-density profile
 around call midpoints vs background centres (+-200 nt, 10-nt bins).
 
+Per-call bootstrap (--bootstrap, default 2000; benchmark/bootstrap.py) of m6A per DRACH enrichment: 95% CI per
+caller (m6a_per_drach_ci_lo / _hi) and log2 ratio for every caller pair (m6a_boot_pairs.tsv).
 Writes <m6a-dir>/m6a_validation.tsv (one row per dataset x caller x site class) and m6a_profile.tsv.
 """
 import argparse
@@ -29,10 +31,11 @@ import os
 import re
 import sys
 
-import pysam
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bootstrap as bs  # noqa: E402  (before numpy: single-threaded BLAS)
 import evaluate_calls as ev  # noqa: E402
+import numpy as np  # noqa: E402
+import pysam  # noqa: E402
 
 BENCH = "/DATA/CLIPs4U_runs/bench"
 DEFAULT_DS = ("HAFNER2010_IGF2BP1,HAFNER2010_IGF2BP1_6SG,"
@@ -119,6 +122,7 @@ def evaluate(calls, asg, tx, txs, occ, flank, fa):
     hit, bghit = collections.Counter(), collections.Counter()
     prof_c, prof_b = collections.Counter(), collections.Counter()
     nsite = collections.Counter()  # confident sites / DRACH motifs in call and background windows
+    per_call = []  # (call m6A, call DRACH, background m6A, background DRACH) for the bootstrap
 
     for call, (region, tid, _b) in zip(calls, asg):
         if region not in ev.EXONIC or tid not in tx:
@@ -134,8 +138,11 @@ def evaluate(calls, asg, tx, txs, occ, flank, fa):
         seq = t.seq(fa)
         for k in window_classes(tpos, tcls, tm - flank, tm + flank + 1):
             hit[k] += 1
-        nsite["call_m6a"] += bisect.bisect_left(tpos, tm + flank + 1) - bisect.bisect_left(tpos, tm - flank)
-        nsite["call_drach"] += drach(seq[max(0, tm - flank): tm + flank + 1])
+        cm = bisect.bisect_left(tpos, tm + flank + 1) - bisect.bisect_left(tpos, tm - flank)
+        cd = drach(seq[max(0, tm - flank): tm + flank + 1])
+        nsite["call_m6a"] += cm
+        nsite["call_drach"] += cd
+        bm0, bd0 = nsite["bg_m6a"], nsite["bg_drach"]
         for i in range(bisect.bisect_left(tpos, tm - PROFILE), bisect.bisect_left(tpos, tm + PROFILE + 1)):
             prof_c[(tpos[i] - tm + PROFILE) // BIN] += 1
         bgs = 0
@@ -153,6 +160,7 @@ def evaluate(calls, asg, tx, txs, occ, flank, fa):
                 for i in range(bisect.bisect_left(tpos, m - PROFILE), bisect.bisect_left(tpos, m + PROFILE + 1)):
                     prof_b[(tpos[i] - m + PROFILE) // BIN] += 1
         cov += bgs > 0
+        per_call.append((cm, cd, nsite["bg_m6a"] - bm0, nsite["bg_drach"] - bd0))
     rows = []
     for k in classes:
         fc = 100 * hit[k] / n if n else float("nan")
@@ -169,7 +177,7 @@ def evaluate(calls, asg, tx, txs, occ, flank, fa):
                   "m6a_per_drach_enr": round(q(mc, mb), 2)})
     prof = [(i * BIN - PROFILE, round(prof_c[i] / n, 4) if n else 0, round(prof_b[i] / nbg, 4) if nbg else 0)
             for i in range(2 * PROFILE // BIN + 1)]
-    return rows, prof
+    return rows, prof, per_call
 
 
 def main():
@@ -178,6 +186,7 @@ def main():
     ap.add_argument("--variant", default="full")
     ap.add_argument("--flank", type=int, default=50)
     ap.add_argument("--top", type=int, default=1000)
+    ap.add_argument("--bootstrap", type=int, default=2000, help="per-call bootstrap replicates (0: off)")
     ap.add_argument("--m6a-dir", default=os.path.join(BENCH, "_m6a"))
     ap.add_argument("--annot-dir", default=os.path.join(BENCH, "_annot"))
     a = ap.parse_args()
@@ -185,7 +194,8 @@ def main():
     tx = ev.load_transcripts(os.path.join(a.annot_dir, "transcripts_gencode50_canonical.tsv.gz"))
     txs = TxSites(load_m6a(a.m6a_dir))
     fa = pysam.FastaFile(ev.FASTA)
-    out, prof_out = [], []
+    out, prof_out, reps = [], [], {}
+    brng = np.random.default_rng(11)
     for ds in a.datasets.split(","):
         vdir = os.path.join(BENCH, ds, a.variant)
         samples = list(csv.DictReader(open(os.path.join(BENCH, ds, "samples.tsv")), delimiter="\t"))
@@ -202,7 +212,12 @@ def main():
                                          (f"top{a.top}", ev.top(calls, asg, ev.SCORE.get(caller), a.top))):
                     if not sub:
                         continue
-                    rows, prof = evaluate(sub, sasg, tx, txs, occ, a.flank, fa)
+                    rows, prof, pc = evaluate(sub, sasg, tx, txs, occ, a.flank, fa)
+                    if a.bootstrap and pc:
+                        reps[(ds, tag, caller)] = bs.ratio_reps(pc, a.bootstrap, brng)
+                        lo, hi = bs.pct_ci(reps[(ds, tag, caller)])
+                        for r in rows:
+                            r["m6a_per_drach_ci_lo"], r["m6a_per_drach_ci_hi"] = round(lo, 3), round(hi, 3)
                     for r in rows:
                         out.append({"dataset": ds, "rbp": smp["rbp"], "sample": s, "caller": caller, "set": tag,
                                     "calls": len(sub), **r})
@@ -214,7 +229,17 @@ def main():
                               file=sys.stderr)
                         prof_out += [{"dataset": ds, "caller": caller, "offset": o, "sites_per_call": pc,
                                       "sites_per_bg": pb} for o, pc, pb in prof]
-    for name, rows in (("m6a_validation.tsv", out), ("m6a_profile.tsv", prof_out)):
+    pairs = []
+    for ds, tag in sorted({k[:2] for k in reps}):
+        names = sorted(k[2] for k in reps if k[:2] == (ds, tag))
+        for ca, cb, d, lo, hi, p in bs.pairwise({c: reps[(ds, tag, c)] for c in names}, names,
+                                                lambda x, y: np.log2(x / y)):
+            pairs.append({"dataset": ds, "set": tag, "caller_a": ca, "caller_b": cb,
+                          "log2_m6a_per_drach_ratio": round(d, 4), "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
+                          "boot_p": f"{p:.3g}"})
+    for name, rows in (("m6a_validation.tsv", out), ("m6a_profile.tsv", prof_out), ("m6a_boot_pairs.tsv", pairs)):
+        if not rows:
+            continue
         with open(os.path.join(a.m6a_dir, name), "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t")
             w.writeheader()
