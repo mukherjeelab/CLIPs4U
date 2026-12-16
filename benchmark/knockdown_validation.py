@@ -15,7 +15,7 @@ Per caller, two-sided (an RBP can repress some targets and activate others): tar
 (median |log2FC| difference, one-sided Mann-Whitney: targets change more); % targets significantly up and
 down (padj < 0.05) vs matched background with Fisher odds ratios (targets vs unique background genes);
 delta and % up / down by sites per gene (1 / 2 / 3+); the same on each caller's top-K target genes
-(K = smallest target set; genes ranked by number of calls). Writes <dataset>/<variant>/kd_<perturbation>_<region>.tsv and a CDF plot (.png).
+(K = smallest target set; genes ranked by number of calls). Writes <dataset>/<variant>/kd_<rnaseq dataset>_<perturbation>_<region>.tsv and a CDF plot (.png).
 """
 import argparse
 import collections
@@ -162,7 +162,8 @@ def main():
         rows.append(row)
     curves.pop(None, None)
     pert = os.path.basename(a.de)[3:-4]
-    out = os.path.join(v, f"kd_{pert}_{a.region}.tsv")
+    rnaseq = os.path.basename(os.path.dirname(os.path.abspath(a.de)))  # RNA-seq dataset: several per CLIP set
+    out = os.path.join(v, f"kd_{rnaseq}_{pert}_{a.region}.tsv")
     with open(out, "w") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t")
         w.writeheader()
