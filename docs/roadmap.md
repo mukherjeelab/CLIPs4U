@@ -164,7 +164,11 @@ knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
    site / nucleotide precision and recall.
 2. ☐ Motif recovery (known motifs vs shifted background; de novo on top N clusters).
 3. ☐ ENCODE eCLIP / RBNS concordance (gene and motif level).
-4. ☐ Knockdown / RNA-seq validation (matched datasets).
+4. ◐ Knockdown / RNA-seq validation (matched datasets; `benchmark/knockdown_validation.py`, two-sided,
+   expression-matched background, sites per gene, equal-size top-K). Done: PUM2 (GSE95412 HEK293, GSE159510
+   HCT116). Running: IGF2BP1 KO HEK293T (GSE311641, cytoplasmic + total, IGF2BP2/3 KO as specificity control;
+   DESeq2 ~ batch + group) and siRNA HepG2 (GSE161086). Later if needed: ENCODE IGF2BP1 shRNA / CRISPR
+   (HepG2, K562); Hafner 2010 HEK293 knockdown arrays (QKI, IGF2BP1).
 5. ☐ Replicate reproducibility (MATR3, Hafner replicates).
 6. ☐ Depth robustness (10–75 % down-sampling).
 7. ☐ Runtime / memory.
@@ -172,6 +176,32 @@ knockdowns for QKI, IGF2BP1 and the top-25 miRNAs).
 9. ☐ AGO / miRNA settings (miRNA-locus clusters reported separately, seed-match scoring with HEK293 miRNA
    expression) and preset configs per RBP type (`config/presets/`).
 10. ☐ Write-up; final default peak caller.
+11. ◐ Bootstrap 95% CIs for caller differences (`benchmark/bootstrap.py`, 2026-12-16): paired gene bootstrap
+   (knockdown / TE), per-call bootstrap (motif, m6A); pairwise differences with bootstrap p. Final scorecard
+   across all tests with multiple-testing correction; top-K enrichments flagged when the background rests on
+   few hits.
+12. ◐ m6A co-localisation (IGF2BP1; GLORI HEK293T GSE210563, `benchmark/m6a_validation.py`): done for the
+   Hafner sets (HEK293 RBPs without m6A biology as positional controls; m6A per DRACH motif).
+13. ◐ Translation efficiency (`benchmark/rnaseq/te_chain.sh`: Ribo-seq + RNA-seq CDS counts, DESeq2 deltaTE):
+   DHX36 KO (GSE105175, also has ChrRNA-seq and cPDS RNA-seq) and DDX3 siRNA (GSE125114); validation of the
+   calls once queue 2 has run them (5'UTR / CDS / 3'UTR).
+14. ☐ True-positive / true-negative RNA classes: NOP58 / FBL (C/D box SNORD = TP, H/ACA SNORA = TN; reverse
+   with the dyskerin PAR-CLIP of GSE43666; C/D box positions), La/SSB (Pol III transcripts with 3' oligo(U):
+   pre-tRNA trailers, 5S, 7SK, U6, Y RNAs, 7SL, vault, RMRP, RPPH1 = TP; Pol II snRNAs U1/2/4/5/11/12 and
+   snoRNAs = TN; 3'-end position; genomic pre-tRNA vs mature tRNA contigs). Expression-matched (GSE43666
+   small RNA-seq).
+15. ☐ Further RBP-specific tests (proposed 2026-12-16): DHX36 rG4 enrichment (rG4-seq / pqsfinder);
+   ZFP36 induction arrays (GSE53183, HEK293, 5 replicates; ARE targets down); QKI bipartite QRE (ACUAA +
+   UAA half-site 1-20 nt) and circRNA-flanking introns; conservation (phyloP) and replicate IDR for all.
+16. ☐ Splicing (wait until items 4 and 13 are done; decided 2026-12-16): ENCODE shRNA knockdown RNA-seq
+   (released) - QKI (ENCSR330YOU HepG2, ENCSR256PLH K562) and FUBP1 (ENCSR736TAW HepG2 = CLIP cell line,
+   ENCSR608IXR K562) first; then MATR3 (ENCSR492UFS, ENCSR792XFP) and HNRNPK (ENCSR853ZJS, ENCSR529JNJ);
+   PUM2 (ENCSR210DML, ENCSR118XYK) as a non-splicing control. rMATS on ENCODE BAMs; exons with changed
+   inclusion vs unchanged, call enrichment in flanking introns and positional splicing map; FUBP1 3' splice
+   site profile. Cell-line mismatch (HepG2 / K562 vs HEK293) dilutes the signal but is common to all callers.
+17. ☐ APA (wait, as item 16): ELAVL1 (core set PAR-CLIP THP-1 GSE157052; ENCODE CRISPR KO RNA-seq
+   ENCSR659DRE HepG2, ENCSR356PRP K562; KO SLAM-seq of the THP-1 study) - poly(A) site usage of bound vs
+   unbound 3'UTRs. Other RBPs of the list (QKI, MATR3, HNRNPK) at most as minor APA tests.
 
 ## Phase 7 – Publication readiness ☐
 CI (GitHub Actions), per-rule conda environments / containers, replicate handling, faster motif analysis
