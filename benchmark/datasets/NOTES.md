@@ -199,3 +199,20 @@ Off-annotation calls carry about 2x the non-T>C mismatches and 2-4x the multimap
 places 56-65% of their reads at the same locus (genic 81%). Unlike QKI, T>C per read stays at the genic level, so
 these are mostly crosslinked reads, partly misplaced. Small-RNA copies: STAR multimappers; CLIPs4U puts half of the
 reads elsewhere (mature small-RNA contigs).
+
+### m6A co-localisation (`benchmark/m6a_validation.py`, 2026-12-16)
+GLORI HEK293T (Liu 2023 Nat Biotechnol, GSE210563; per-site tables in `_m6a/`, 1-based GRCh38, author-FDR-filtered;
+WT/STM2457 tables differ in columns: read by header). 176,493 confident sites (both WT reps, not in IVT), 67,510 with
+ratio >= 0.5, 168,402 METTL3-dependent (STM2457 ratio < half). Exonic calls, +-50 nt of the midpoint vs the
+transcript-shift background; sequence-matched measure = m6A sites per DRACH motif (calls / background).
+
+| dataset | m6A enrichment (range over callers) | m6A per DRACH |
+|---|---|---|
+| IGF2BP1 4SU | 1.25-1.38 | 1.15 (CLIPper) - 1.25 (wavClusteR); CLIPs4U 1.21-1.23 |
+| IGF2BP1 6SG | 1.12-1.22 | 0.99-1.06 (DRACH-rich sequence, not methylation) |
+| AGO2 miR-7 / miR-124 | 0.90-1.02 | 0.91-0.98 (neutral control) |
+| PUM2 | 0.49-0.57 | 0.54-0.58 |
+| QKI | 0.46-0.78 | 0.40-0.61 |
+Profile (CLIPs4U PARalyzer, IGF2BP1 4SU): site density / background peaks at 1.5x 10-20 nt 5' of the call midpoint
+and decays over ~150 nt; AGO2 flat. PUM2/QKI depletion persists per DRACH motif: possibly real, possibly GLORI
+mappability in A/U-rich windows (A-to-G converted reads) - do not interpret as biology without checking coverage.
