@@ -47,6 +47,9 @@ CLIPPER_DATA = os.path.expanduser(
     "~/miniconda3/envs/clips4u-clipper/lib/python3.7/site-packages/clipper/data")
 CLIPPER_SPECIES = "GRCh38_v40"
 CALLERS = ["clips4u", "pcliptools", "wavclusterr", "clipper"]
+# wavClusteR forks one R worker per core, each holding ~7 GB on deep sets: 8 workers filled 62 GB RAM
+# (IGF2BP1, then an OOM crash on HNRNPK, 2026-12-16)
+WAVCLUSTERR_MAX_WORKERS = 4
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -409,7 +412,7 @@ def run_wavclusterr(args, ctx, variant, s, vdir):
     bam = expanded_bam(ctx, variant, s, vdir)
     subst = (ctx["settings"]["conversion"] or "T>C").replace(">", "")
     run(f"Rscript {REPO}/benchmark/peak_callers/run_wavclusterr.R {bam} {EXT}/genome.fa {out}.tmp 10 "
-        f"{min(ctx['threads'], 8)} {subst} && mv {out}.tmp {out}", os.path.join(vdir, "wavclusterr", f"{s}.log"),
+        f"{min(ctx['threads'], WAVCLUSTERR_MAX_WORKERS)} {subst} && mv {out}.tmp {out}", os.path.join(vdir, "wavclusterr", f"{s}.log"),
         rec(ctx, variant, s, "wavclusterr"), env="clips4u-bench")
 
 
