@@ -1,7 +1,8 @@
 # Gene-level differential expression of a knockdown RNA-seq dataset (Phase 6 validation; env clips4u-bench).
 #   Rscript de_analysis.R <dataset_dir> <tx2gene.tsv> [min_count=10]
 # <dataset_dir>/samples.tsv (quantify_rnaseq.py) + <dataset_dir>/<GSM>/quant.sf. tximport (gene level,
-# countsFromAbundance = "no", lengthScale offsets), DESeq2 ~ condition with control as reference; one contrast
+# countsFromAbundance = "no", lengthScale offsets), DESeq2 ~ group (~ batch + group when samples.tsv has a
+# batch column with more than one level) with control as reference; one contrast
 # per perturbation (e.g. PUM1+PUM2 siRNA vs control). Writes <dataset_dir>/de_<perturbation>.tsv with
 # baseMean, log2FC (MLE), log2FC_shrunk (apeglm), lfcSE, pvalue, padj, gene_name, gene_type.
 suppressMessages({library(DESeq2); library(tximport); library(apeglm)})
@@ -13,7 +14,11 @@ s$group <- ifelse(s$condition == "control", "control", make.names(s$perturbation
 files <- setNames(file.path(dir, s$sample, "quant.sf"), s$sample)
 txi <- tximport(files, type = "salmon", tx2gene = t2g[, c("tx", "gene")])
 s$group <- relevel(factor(s$group), ref = "control")
-dds <- DESeqDataSetFromTximport(txi, colData = s, design = ~ group)
+# batch (samples.tsv column, from the manifest) enters the model when it has more than one level
+use_batch <- "batch" %in% names(s) && length(unique(na.omit(s$batch[s$batch != ""]))) > 1
+if (use_batch) s$batch <- factor(s$batch)
+dds <- DESeqDataSetFromTximport(txi, colData = s, design = if (use_batch) ~ batch + group else ~ group)
+cat(sprintf("design: %s\n", if (use_batch) "~ batch + group" else "~ group"))
 dds <- dds[rowSums(counts(dds) >= min_count) >= min(table(s$group)), ]
 dds <- DESeq(dds, quiet = TRUE)
 ann <- t2g[!duplicated(t2g$gene), c("gene", "name", "type")]

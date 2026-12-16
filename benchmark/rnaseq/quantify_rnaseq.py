@@ -5,9 +5,11 @@
 
 Per run of benchmark/datasets/rnaseq_manifest.tsv: SRA object from the NCBI S3 bucket (curl), decoded with
 sracha (spot count checked against the manifest), salmon quant against GENCODE v50 transcripts
-with the genome as decoy (<root>/salmon_gencode50_decoy; waits while a STAR job runs), library type detected: -l A; paired-end: --seqBias --gcBias), FASTQ and SRA
+with the genome as decoy (<root>/salmon_gencode50_decoy; waits while a STAR job runs or less than
+--min-free-gb RAM is available), library type detected: -l A; paired-end: --seqBias --gcBias), FASTQ and SRA
 deleted immediately. Runs of one GSM are quantified together (one replicate). Output:
-<root>/<dataset>/<gsm>/quant.sf (+ lib_format_counts.json, logs), <root>/<dataset>/samples.tsv,
+<root>/<dataset>/<gsm>/quant.sf (+ lib_format_counts.json, logs), <root>/<dataset>/samples.tsv (with the
+manifest's batch column),
 <root>/<dataset>/resources.tsv. The disk budget of the benchmark (--budget-gb, default 200) is checked
 before each download.
 """
@@ -27,6 +29,11 @@ S3 = "https://sra-pub-run-odp.s3.amazonaws.com/sra/{0}/{0}"
 def du(path):
     out = subprocess.run(["du", "-sb", path], capture_output=True, text=True).stdout.split()
     return int(out[0]) if out else 0
+
+
+def mem_available_gb():
+    with open("/proc/meminfo") as fh:
+        return next(int(l.split()[1]) for l in fh if l.startswith("MemAvailable")) / 1048576
 
 
 def log(msg, path):
@@ -63,6 +70,7 @@ def main():
     ap.add_argument("--runs-root", default="/DATA/CLIPs4U_runs")
     ap.add_argument("--budget-gb", type=float, default=200)
     ap.add_argument("--threads", type=int, default=6)
+    ap.add_argument("--min-free-gb", type=float, default=28, help="wait before salmon until this much RAM is available")
     ap.add_argument("--index", default="salmon_gencode50_decoy",
                     help="salmon index in --root (default: decoy-aware, genome as decoy)")
     a = ap.parse_args()
@@ -79,11 +87,11 @@ def main():
         for r in runs:
             gsms.setdefault(r["gsm"], []).append(r)
         with open(os.path.join(d, "samples.tsv"), "w") as fh:
-            fh.write("sample\tcondition\tperturbation\treplicate\truns\treads\tlayout\tprotocol\n")
+            fh.write("sample\tcondition\tperturbation\treplicate\truns\treads\tlayout\tprotocol\tbatch\n")
             for g, rr in gsms.items():
                 fh.write(f"{g}\t{rr[0]['condition/role']}\t{rr[0]['perturbation']}\t{rr[0]['replicate']}\t"
                          f"{','.join(x['srr'] for x in rr)}\t{sum(int(x['read_count']) for x in rr)}\t"
-                         f"{rr[0]['layout']}\t{rr[0]['library_protocol']}\n")
+                         f"{rr[0]['layout']}\t{rr[0]['library_protocol']}\t{rr[0].get('batch') or ''}\n")
         for g, rr in gsms.items():
             out = os.path.join(d, g)
             if os.path.exists(os.path.join(out, "quant.sf")):
@@ -118,8 +126,11 @@ def main():
                 fq1.append(f1)
                 if paired:
                     fq2.append(os.path.join(tmp, f"{srr}_2.fastq.gz"))
-            while subprocess.run(["pgrep", "-x", "STAR"], capture_output=True).returncode == 0:
-                time.sleep(60)  # decoy-aware salmon needs ~20 GB: never next to a STAR job (~30 GB)
+            # decoy-aware salmon needs ~20 GB: never next to a STAR job (~30 GB), and only with enough free memory
+            # (wavClusteR next to the benchmark queue can hold 40+ GB; OOM crash 2026-12-16)
+            while (subprocess.run(["pgrep", "-x", "STAR"], capture_output=True).returncode == 0
+                   or mem_available_gb() < a.min_free_gb):
+                time.sleep(60)
             reads = f"-1 {' '.join(fq1)} -2 {' '.join(fq2)} --seqBias --gcBias" if paired else f"-r {' '.join(fq1)}"
             rc = timed(f"{BIN}/salmon quant -i {index} -l A {reads} -p {a.threads} --validateMappings -o {out}",
                        os.path.join(d, f"salmon_{g}.log"), res, (ds, g, ",".join(x["srr"] for x in rr), "salmon"))
