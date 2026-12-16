@@ -8,7 +8,7 @@ Reads <dataset>/<variant>/calls/<caller>/<sample>.bed (written by run_benchmark.
   * calls, median width
   * region of the call midpoint (strand-specific; priority small-RNA contig > CDS > 3'UTR > 5'UTR >
     ncRNA exon > intron > intergenic) on Ensembl-canonical GENCODE v50 transcripts
-  * known motif (benchmark/datasets/known_motifs.tsv) in a fixed --window nt window centred on each call
+  * known motif (benchmark/datasets/known_motifs.tsv, keyed by dataset or else by RBP) in a fixed --window nt window centred on each call
     (sense strand), for all calls and, where the caller has a usable score, its top --top calls:
       - transcript-shift background: the same window moved +-shift nt along the spliced transcript,
         staying inside the call's region (5'UTR / CDS / 3'UTR / ncRNA exon; introns and intergenic:
@@ -339,7 +339,7 @@ def main():
     callers = sorted(os.listdir(os.path.join(vdir, "calls")))
     rows, overlap = [], []
     for s, info in samples.items():
-        m = motifs.get(info["rbp"])
+        m = motifs.get(ds) or motifs.get(info["rbp"])  # dataset-keyed rows (miRNA seed sites) win
         rx = re.compile(m["motif_regex"]) if m else None
         sets = {c: os.path.join(vdir, "calls", c, f"{s}.bed") for c in callers}
         sets = {c: p for c, p in sets.items() if os.path.exists(p)}

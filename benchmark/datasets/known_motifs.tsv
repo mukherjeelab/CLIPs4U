@@ -6,3 +6,5 @@ ZFP36	TATTTAT	UAUUUAU	Mukherjee 2014; ARE nonamer core
 ELAVL1	TTT[AG]TTT	UUURUUU	Lebedeva 2011 / Mukherjee 2011; U-rich with A/G interruption
 HNRNPK	CCC[AT]?CCC	CCC(W)CCC	poly(C) KH-domain sites (Fallatah 2023)
 MATR3	ATCTT	AUCUU	Uemura 2017 / Islam 2024 (pyrimidine-rich, AUCUU)
+HAFNER2010_AGO2_miR7	GTCTTCC|TCTTCCA	miR-7_7mer	miR-7-5p (UGGAAGACUAGUGAUUUUGUUGU) seed match, 7mer-m8 or 7mer-A1; dataset-keyed (overrides rbp)
+HAFNER2010_AGO2_miR124	GTGCCTT|TGCCTTA	miR-124_7mer	miR-124-3p (UAAGGCACGCGGUGAAUGCC) seed match, 7mer-m8 or 7mer-A1; dataset-keyed (overrides rbp)
