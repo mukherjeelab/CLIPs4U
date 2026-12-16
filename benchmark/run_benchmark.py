@@ -47,9 +47,23 @@ CLIPPER_DATA = os.path.expanduser(
     "~/miniconda3/envs/clips4u-clipper/lib/python3.7/site-packages/clipper/data")
 CLIPPER_SPECIES = "GRCh38_v40"
 CALLERS = ["clips4u", "pcliptools", "wavclusterr", "clipper"]
-# wavClusteR forks one R worker per core, each holding ~7 GB on deep sets: 8 workers filled 62 GB RAM
-# (IGF2BP1, then an OOM crash on HNRNPK, 2026-12-16)
+# wavClusteR loads the whole BAM in R and forks one worker per core; every worker grows to about the parent's size
+# (HNRNPK, 155 MB expanded BAM: ~11.4 GB per R process). Fixed 8 then 4 workers exhausted 62 GB RAM (OOM crash
+# 2026-12-16), so the worker count is set from the BAM size and the memory available at launch.
 WAVCLUSTERR_MAX_WORKERS = 4
+WAVCLUSTERR_GB_PER_BAM_GB = 80   # R process size / expanded BAM size (measured ~74 on HNRNPK)
+WAVCLUSTERR_MEM_SHARE = 0.75     # share of MemAvailable all R processes may use together
+
+
+def wavclusterr_workers(bam, threads):
+    """Workers so that (workers + parent) * estimated process size fits in the available memory."""
+    with open("/proc/meminfo") as fh:
+        avail = next(int(l.split()[1]) for l in fh if l.startswith("MemAvailable")) / 1048576
+    per_proc = max(1.0, os.path.getsize(bam) / 1024 ** 3 * WAVCLUSTERR_GB_PER_BAM_GB)
+    n = int(avail * WAVCLUSTERR_MEM_SHARE / per_proc) - 1
+    if n < 1:
+        raise RuntimeError(f"wavClusteR needs ~{2 * per_proc:.0f} GB for one worker, {avail:.0f} GB available")
+    return min(threads, WAVCLUSTERR_MAX_WORKERS, n)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -411,8 +425,10 @@ def run_wavclusterr(args, ctx, variant, s, vdir):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bam = expanded_bam(ctx, variant, s, vdir)
     subst = (ctx["settings"]["conversion"] or "T>C").replace(">", "")
+    workers = wavclusterr_workers(bam, ctx["threads"])
+    log(f"{variant} {s} wavclusterr: {workers} worker(s)", ctx["dir"])
     run(f"Rscript {REPO}/benchmark/peak_callers/run_wavclusterr.R {bam} {EXT}/genome.fa {out}.tmp 10 "
-        f"{min(ctx['threads'], WAVCLUSTERR_MAX_WORKERS)} {subst} && mv {out}.tmp {out}", os.path.join(vdir, "wavclusterr", f"{s}.log"),
+        f"{workers} {subst} && mv {out}.tmp {out}", os.path.join(vdir, "wavclusterr", f"{s}.log"),
         rec(ctx, variant, s, "wavclusterr"), env="clips4u-bench")
 
 
