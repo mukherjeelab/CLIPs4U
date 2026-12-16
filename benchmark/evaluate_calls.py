@@ -58,7 +58,8 @@ def build_annotation(gtf, regions_out, tx_out):
     attr = re.compile(r'(\S+) "([^"]*)"')
     with open(gtf) as fh:
         for ln in fh:
-            if ln.startswith("#") or "Ensembl_canonical" not in ln:
+            # exact tag: GENCODE 50 also has "Ensembl_canonical_extended" (a second transcript for most genes)
+            if ln.startswith("#") or 'tag "Ensembl_canonical";' not in ln:
                 continue
             f = ln.rstrip("\n").split("\t")
             if f[2] not in ("exon", "CDS"):
