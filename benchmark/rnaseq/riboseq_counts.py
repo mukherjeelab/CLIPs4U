@@ -7,7 +7,8 @@ Per run of benchmark/datasets/te_manifest.tsv: SRA object from the NCBI S3 bucke
 checked), then
   1. cutadapt: 3' adapter (adapter_3p: a sequence; 'none' = deposited trimmed; 'auto' = detected on the first
      200,000 reads from known small-RNA / ribo-seq adapters, stops if none is found), quality 20, trailing Ns;
-     footprints (Ribo) kept at 25-35 nt, RNA-seq reads >= 20 nt;
+     random nucleotides of the library kit removed (random_nt "5p,3p", e.g. NEXTflex small RNA "4,4"; they
+     stop end-to-end alignment); footprints (Ribo) kept at 25-35 nt, RNA-seq reads >= 20 nt;
   2. bowtie2 (end-to-end, sensitive) against the small-RNA contigs (rRNA, tRNAs, snRNAs ...; te_ref/contam):
      matching reads removed;
   3. bowtie2 to one canonical transcript per protein-coding gene (te_ref/cds_tx; build_cds_reference.py),
@@ -146,7 +147,12 @@ def main():
                 ad, qc["adapter"] = seq, f"{name} {share:.2f}"
             trimmed = os.path.join(tmp, "trimmed.fq.gz")
             lim = "-m 25 -M 35" if ribo else "-m 20"
-            adarg = "" if ad == "none" else f"-a {ad}"
+            # random nucleotides from the library kit (manifest random_nt "5p,3p", e.g. NEXTflex small RNA 4,4):
+            # 5' ones cut first (cutadapt -u), 3' ones taken off with the adapter as N wildcards
+            r5, r3 = (int(x) for x in (r.get("random_nt") or "0,0").split(","))
+            adarg = "" if ad == "none" else f"-a {'N' * r3}{ad}"
+            if r5:
+                adarg += f" -u {r5}"
             if q.timed(f"{q.BIN}/cutadapt -j {a.threads} {adarg} -q 20 --trim-n {lim} -o {trimmed} {fq} "
                        f"> {out}/cutadapt.log", os.path.join(d, f"count_{g}.log"), res, (ds, g, srr, "cutadapt")):
                 sys.exit(f"{srr}: cutadapt failed")
@@ -168,6 +174,11 @@ def main():
                 tot = sum(frame.values()) or 1
                 qc["frame_share"] = [round(frame[i] / tot, 3) for i in range(3)]
                 qc["length_dist"] = {k: lens[k] for k in sorted(lens)}
+            if ribo and (qc["counted_cds"] < 0.02 * n or qc["frame_share"][0] < 0.4):
+                # not footprints as processed (random nucleotides, wrong adapter, strand): no counts, stop
+                json.dump(qc, open(os.path.join(out, "qc.json"), "w"), indent=1)
+                sys.exit(f"{g}: {qc['counted_cds']} of {n} reads in CDS, frames {qc['frame_share']}: check adapter / "
+                         f"random_nt in te_manifest.tsv ({out}/cutadapt.log)")
             with open(os.path.join(out, "cds_counts.tsv"), "w") as fh:
                 fh.write("gene\tcounts\n")
                 for gene in sorted({v[0] for v in cds.values()}):

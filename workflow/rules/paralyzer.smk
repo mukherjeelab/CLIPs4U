@@ -16,6 +16,13 @@ def peak_file(kind, caller=None):
     return PEAK_FILES[caller or PEAK_PRIMARY][kind]
 
 
+def paralyzer_mem_mb(heap):
+    """Java heap given to PARalyzer ("4G", "4000M", "4096K"; as in -Xmx) in MB, plus 1 GB for the JVM."""
+    h = str(heap).strip().upper()
+    mb = float(h[:-1]) * {"G": 1024, "M": 1, "K": 1 / 1024}[h[-1]] if h[-1] in "GMK" else float(h) / 1048576
+    return int(mb) + 1024
+
+
 
 rule prepare_paralyzer_ini:
     input:
@@ -42,6 +49,9 @@ rule run_paralyzer:
         sam=temp("PARalyzer/{sample}_PARalyzer_Utilized.sam"),
     params:
         mem=P["paralyzer_memory"] or "4G",
+    resources:
+        # Java heap + 1 GB; limits parallel PARalyzer jobs when snakemake runs with --resources mem_mb=N
+        mem_mb=paralyzer_mem_mb(P["paralyzer_memory"] or "4G"),
     log:
         out_log="logs/PARalyzer/{sample}.log",
         err_log="logs/PARalyzer/{sample}.err",

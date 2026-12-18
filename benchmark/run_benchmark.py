@@ -55,6 +55,13 @@ WAVCLUSTERR_GB_PER_BAM_GB = 80   # R process size / expanded BAM size (measured 
 WAVCLUSTERR_MEM_SHARE = 0.75     # share of MemAvailable all R processes may use together
 
 
+def snakemake_mem_mb(share=0.7):
+    """Memory snakemake may hand to jobs that declare mem_mb (PARalyzer: Java heap + 1 GB)."""
+    with open("/proc/meminfo") as fh:
+        avail = next(int(l.split()[1]) for l in fh if l.startswith("MemAvailable")) / 1024
+    return int(avail * share)
+
+
 def wavclusterr_workers(bam, threads):
     """Workers so that (workers + parent) * estimated process size fits in the available memory."""
     with open("/proc/meminfo") as fh:
@@ -403,7 +410,7 @@ def run_clips4u(args, ctx, variant, fastqs, vdir):
         return
     check_disk(args, sum(os.path.getsize(f) for f in fastqs.values()) * 4, "CLIPs4U run")
     run(f"python -m snakemake --snakefile {REPO}/workflow/Snakefile --directory {work} --configfile {cfg} "
-        f"--cores {ctx['threads']} --rerun-incomplete {' '.join(targets)}",
+        f"--cores {ctx['threads']} --resources mem_mb={snakemake_mem_mb()} --rerun-incomplete {' '.join(targets)}",
         os.path.join(vdir, "clips4u.log"), rec(ctx, variant, "*", "clips4u"), env="clips4u-full")
     open(done, "w").close()
 
@@ -430,6 +437,13 @@ def run_wavclusterr(args, ctx, variant, s, vdir):
     run(f"Rscript {REPO}/benchmark/peak_callers/run_wavclusterr.R {bam} {EXT}/genome.fa {out}.tmp 10 "
         f"{workers} {subst} && mv {out}.tmp {out}", os.path.join(vdir, "wavclusterr", f"{s}.log"),
         rec(ctx, variant, s, "wavclusterr"), env="clips4u-bench")
+    # a forked worker that dies (out of memory, killed) only gives an mclapply warning and wavClusteR goes on
+    # without the chromosomes of that worker: treat as a failure
+    with open(os.path.join(vdir, "wavclusterr", f"{s}.log")) as fh:
+        if "did not deliver a result" in fh.read():
+            os.replace(out, out + ".incomplete")
+            raise RuntimeError(f"wavClusteR {s}: a worker did not deliver a result (calls incomplete); "
+                               f"{out}.incomplete kept")
 
 
 def run_clipper(args, ctx, variant, s, vdir):

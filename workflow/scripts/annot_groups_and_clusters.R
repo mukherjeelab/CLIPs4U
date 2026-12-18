@@ -9,6 +9,8 @@ suppressWarnings(suppressMessages(library(GenomeInfoDb)))  # keepSeqlevels, seql
 #suppressWarnings(suppressMessages(library(metagene2)))
 suppressWarnings(suppressMessages(library(ggpubr)))
 
+options(scipen = 999)  # coordinates as integers in written tables (R prints round doubles as 5.5e+07)
+
 args <- commandArgs(trailingOnly=TRUE)
 setwd(args[1])
 
